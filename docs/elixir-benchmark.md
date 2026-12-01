@@ -229,3 +229,52 @@ The same benchmark also measured two other costs.
   reported 0 requests for a run in which the server answered about 94 000.
 - One speed run, so the speed rows carry the run-to-run noise of a shared machine (the three fault baselines differ by
   up to 2.5× at p99.9). The ratios are large enough not to depend on it; the latencies of the 128-connection rows do.
+
+## With ceesafec 0.95.38 (2026-12-01)
+
+The same speed run and three fault runs on the same machine (`bench/elixir/results/2026-12-01-rq-0953/`), the bench
+built with ceesafec 0.95.38, CeeSafe.Web at `bbf01c4` (Web ADR 0021 and 0022 included), and httpserver with the
+changes of CEESAFE_FINDINGS.md's last section; Bandit's release unchanged. Linux 6.8.0-151. The machine's 1-minute load
+was 1.9 to 2.9 during the run, higher than the runs above (its other services), so read small differences as noise:
+Bandit's own rows moved by up to 3 % between this run and the one before.
+
+**Speed.** httpserver serves 1.4× to 3.6× Bandit's rate over HTTP/1.1 and 1.0× to 3.5× over h2c, failing no request, in
+17 to 46 MiB against Bandit's 159 to 184. Against the ADR 0191 run above, most rows are within ±10 %; none of the
+routes here compresses, so the new gzip encoder does not show.
+
+| mode | route | conns | httpserver req/s | Bandit req/s | ratio | httpserver p99 µs | Bandit p99 µs |
+|---|---|---|---|---|---|---|---|
+| h1 | small | 1 | 14 130 | 9 269 | 1.5× | 120 | 141 |
+| h1 | small | 128 | 153 946 | 48 528 | 3.2× | 3 757 | 2 995 |
+| h1 | 64k | 16 | 60 140 | 34 704 | 1.7× | 551 | 812 |
+| h1 | json | 128 | 153 443 | 42 058 | 3.6× | 3 703 | 3 641 |
+| h1 | echo | 128 | 119 206 | 40 752 | 2.9× | 3 871 | 4 804 |
+| h2c | small | 128 | 76 147 | 24 610 | 3.1× | 2 889 | 9 327 |
+| h2c | 64k | 128 | 21 742 | 21 365 | 1.0× | 7 257 | 9 569 |
+| h2c | stream | 128 | 1 734 | 1 356 | 1.3× | 91 232 | 102 815 |
+| h2c | json | 16 | 70 454 | 20 210 | 3.5× | 348 | 1 522 |
+
+**Faults** (medians of three; before = the Web ADR 0019 runs above):
+
+| server | fault | healthy p50 / p99 / p99.9 µs | before | healthy retried (before) | peak RSS MiB |
+|---|---|---|---|---|---|
+| httpserver | none | 389 / 1 544 / 1 870 | 362 / 1 532 / 1 837 | 0 (0) | 21 |
+| httpserver | 100 crashes/s | 442 / 1 583 / 7 848 | 411 / 1 590 / 9 153 | 0 (5) | 41 |
+| httpserver | 1000 crashes/s | 664 / 5 808 / 12 656 | 634 / 3 712 / 14 054 | 0 (22) | 52 |
+| httpserver | 4 × /spin/100 | 559 / 3 103 / 4 658 | 576 / 7 777 / 19 985 | 0 (0) | 21 |
+| httpserver | 2 × /spin forever | 544 / 1 520 / 4 464 | 558 / 1 530 / 3 309 | 0 (0) | 21 |
+| httpserver, per-request isolation | 1000 crashes/s | 449 / 1 809 / 5 603 | 482 / 1 704 / 6 540 | 0 (23) | 47 |
+| httpserver, per-request isolation | 4 × /spin/100 | 485 / 1 517 / 3 197 | 489 / 1 561 / 4 253 | 0 (0) | 23 |
+| Bandit | 1000 crashes/s | 412 / 1 764 / 5 207 | 416 / 1 846 / 5 227 | 0 (0) | 172 |
+| Bandit | 4 × /spin/100 | 426 / 3 649 / 5 790 | 423 / 3 766 / 9 516 | 0 (0) | 166 |
+
+(`httpserver-slice1` replaces the earlier `httpserver-slice2` rows; its rows are in the JSON.)
+
+- **No healthy request was retried in any run** (5 to 23 before): the request lost in a drain's turn, which Web ADR
+  0021 fixed (the section above), is gone in this measurement too. With per-request isolation every crash was
+  answered 500 (11 000 of 11 000; 5 were resets before), over 732 connections.
+- **Beside computing requests** httpserver's healthy p99 / p99.9 is now 3.1 / 4.7 ms with its defaults (7.8 / 20 ms
+  before) and 1.5 / 3.2 ms with per-request isolation, against Bandit's 3.6 / 5.8: ADR 0203's end of a slice for I/O.
+- **What is left: 1000 crashes a second with isolation per connection.** The healthy p99 is 5.8 ms against Bandit's
+  1.8 (3.7 before; p99.9 12.7 against 14.1), while 84 workers are replaced in the run's 11 s. Per-request isolation
+  keeps it at Bandit's level (1.8 ms). The crashes' memory peaks at 52 MiB, against 116 before.
