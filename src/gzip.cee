@@ -5,88 +5,98 @@
 import web_http;
 
 /// Sends bodies as gzip when the request accepts it, the body is not small, and the result is smaller.
+///
+/// The encoder is lib/std's (`Deflater` in the gzip format: hash chains, lazy matching, and blocks stored, fixed or
+/// dynamic, whichever is smallest). A few encoders are made with the value and lent to one request at a time; the
+/// lock is held only to take one and give it back, never while compressing, so a request paused in the middle of a
+/// large body (`App.run`'s slice) does not leave the others uncompressed. A request that finds none free makes one
+/// of its own for the response (about 400 KiB) and drops it after.
 public struct Compression {
-    private deflater: Mutex<Deflater>;
-    /// CRC-32's tables, for slicing by four.
-    private crc: [u32; 1024];
+    private pool: Mutex<Vector<Deflater>>;
+    private level: u32;
     private minBytes: usize;
 
-    /// Bodies of `minBytes` or more are compressed (1024 is a good floor: below it the saving is a packet at most).
-    public fn create(minBytes: usize) -> Result<Compression, AllocError> {
-        var table = [0u32; 1024];
-        for (n in 0..256) {
-            var c = truncate<u32>(n);
-            for (k in 0..8) {
-                // Not an `if` on the low bit: gcc 15.2 at -O2 compiles that loop, as ceesafec writes it in C, to
-                // nothing (httpclient's CEESAFE_FINDINGS.md, F14).
-                c = (c >> 1) ^ ((c & 1) * 0xEDB88320);
-            }
-            table[n] = c;
+    /// Bodies of `minBytes` or more are compressed (1024 is a good floor: below it the saving is a packet at most),
+    /// at level 4, with two encoders kept.
+    public fn create(minBytes: usize) -> Result<Compression, AllocError> => Compression.with(minBytes, 4, 2);
+
+    /// `create` at `level` (1 to 9, zlib's meaning: 1 fastest, 9 smallest), keeping `kept` encoders for requests to
+    /// share (at least 1). Each is about 400 KiB, 260 KiB at levels 1 to 3.
+    public fn with(minBytes: usize, level: u32, kept: usize) -> Result<Compression, AllocError> {
+        let count = if (kept == 0) 1usize else kept;
+        var encoders = Vector<Deflater>.create();
+        encoders.reserve(count)?;
+        for (i in 0..count) {
+            encoders.push(Deflater.create(DeflateFormat.Gzip, level)?)?;
         }
-        for (n in 0..256) {
-            var c = table[n];
-            for (k in 1..4) {
-                c = table[(c & 255) as usize] ^ (c >> 8);
-                table[k * 256 + n] = c;
-            }
-        }
-        return Ok(
-            Compression { deflater: Mutex<Deflater>.create(Deflater.create()?)?, crc: table, minBytes: minBytes },
-        );
+        return Ok(Compression { pool: Mutex<Vector<Deflater>>.create(encoders)?, level: level, minBytes: minBytes });
     }
 
-    /// The CRC-32 (ISO 3309, as gzip uses it) of `bytes`.
-    fn crc32(borrow this, bytes: Slice<u8>) -> u32 {
-        var c: u32 = 0xFFFFFFFF;
-        var at: usize = 0;
-        while (at + 4 <= bytes.length) {
-            c ^= bytes.readLE<u32>(at);
-            c = this.crc[768 + (c & 255) as usize] ^ this.crc[512 + ((c >> 8) & 255) as usize] ^
-                this.crc[256 + ((c >> 16) & 255) as usize] ^ this.crc[(c >> 24) as usize];
-            at += 4;
-        }
-        while (at < bytes.length) {
-            c = this.crc[((c ^ bytes[at] as u32) & 255) as usize] ^ (c >> 8);
-            at += 1;
-        }
-        return c ^ 0xFFFFFFFF;
-    }
-
-    /// Appends `data` as one gzip member to `out`. False, with `out` as it was, if the compressor is in use by
-    /// another thread; one event loop never finds it so.
-    public fn gzip(borrow this, data: Slice<u8>, out: borrow mut Vector<u8>) -> Result<bool, AllocError> {
-        // `tryRecover`, not `tryLock`: a request that trapped in the encoder (an isolated task, ADR 0175) poisons the
-        // lock, and `tryLock` would then panic for every request after it. The encoder is made new instead.
-        var guard = this.deflater.tryRecover() ?? { return Ok(false); };
+    /// An encoder from the pool, and true; null if none is free (or another thread holds the lock).
+    fn take(borrow this) -> Deflater? {
+        // `tryRecover`, not `tryLock`: a task that trapped holding the lock (an isolated task, ADR 0175) poisons it,
+        // and `tryLock` would then panic for every request after it. What the pool held then is not trusted: it is
+        // dropped, and requests make encoders of their own from then on.
+        var guard = this.pool.tryRecover() ?? { return null; };
         if (guard.poisoned()) {
-            guard.data().reset();
+            guard.data().clear();
             guard.heal();
         }
-        // The header: the magic, deflate, no flags, no time, no extra flags, an unknown system.
-        var header = [0x1Fu8, 0x8Bu8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8];
-        out.extend(header[..])?;
-        // The encoder writes a block that is not the last and an empty stored block without its `00 00 ff ff`
-        // (permessage-deflate's form). Those four bytes complete it; an empty stored block marked last ends the
-        // stream.
-        guard.data().message(data, out)?;
-        var ending = [0u8, 0u8, 0xFFu8, 0xFFu8, 1u8, 0u8, 0u8, 0xFFu8, 0xFFu8];
-        out.extend(ending[..])?;
-        var trailer = [0u8; 8];
-        trailer.writeLE(0, this.crc32(data));
-        trailer.writeLE(4, truncate<u32>(data.length));
-        out.extend(trailer[..])?;
-        return Ok(true);
+        return guard.data().pop();
+    }
+
+    /// Gives back an encoder `take` gave, which has finished its stream.
+    fn giveBack(borrow this, encoder: Deflater) {
+        match (this.pool.tryRecover()) {
+            Some(guard) => {
+                var g = guard;
+                if (!g.poisoned()) {
+                    // The pool's room was reserved when it was made, and it holds no more than it lent.
+                    let _ = g.data().push(encoder);
+                }
+            }
+            null => {}
+        }
+    }
+
+    /// Appends `data` as one gzip member to `out`. False, with `out` as it was, when there is no memory for an
+    /// encoder.
+    public fn gzip(borrow this, data: Slice<u8>, out: borrow mut Vector<u8>) -> Result<bool, AllocError> {
+        let pooled = this.take();
+        let fromPool = pooled.isSome();
+        var encoder = pooled ?? match (Deflater.create(DeflateFormat.Gzip, this.level)) {
+            Ok(d) => d,
+            Err(_) => { return Ok(false); },
+        };
+        let before = out.length;
+        let r = match (encoder.update(data, out)) {
+            Ok() => encoder.finish(out),
+            Err(e) => Err(e),
+        };
+        match (r) {
+            Ok() => {
+                if (fromPool) {
+                    this.giveBack(encoder);
+                }
+                return Ok(true);
+            }
+            Err(e) => {
+                // A stream left half way is not given back.
+                out.truncate(before);
+                return Err(e);
+            }
+        }
     }
 
     /// For checks of isolation only (tests/poisoned.cee, tools/supervisor_check.py `--isolated`): in a build that
-    /// defines the C macro `HTTPSERVER_TRAP_HOOKS`, traps while holding the encoder's lock, half way through
-    /// compressing `data`, as a request whose isolated task trapped in the encoder would. The lock is left poisoned
-    /// and the encoder's tables hold places of `data` it never finished; the next `gzip` makes the encoder new. In
-    /// any other build (and in the interpreter) it does nothing.
+    /// defines the C macro `HTTPSERVER_TRAP_HOOKS`, traps while holding the encoders' lock, as a request whose
+    /// isolated task trapped there would. The lock is left poisoned; the next `gzip` drops what the pool held and
+    /// goes on with an encoder of its own. `data` is not read. In any other build (and in the interpreter) it does
+    /// nothing.
     public fn trapHoldingLock(borrow this, data: Slice<u8>) {
         if (cfg("HTTPSERVER_TRAP_HOOKS")) {
-            var guard = this.deflater.tryLock() ?? { panic("the encoder's lock is held"); };
-            guard.data().trapMidMessage(data);
+            let guard = this.pool.tryLock() ?? { panic("the encoders' lock is held"); };
+            panic("trapped holding the encoders' lock");
         }
     }
 

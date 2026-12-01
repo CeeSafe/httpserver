@@ -54,16 +54,34 @@ async fn corsForListedOriginsWithCredentials() -> Result<void, TestFailure> {
         "GET /users HTTP/1.1\r\nhost: a\r\norigin: https://app.example\r\n\r\n",
         "HTTP/1.1 200 OK\r\naccess-control-allow-origin: https://app.example\r\nvary: origin\r\naccess-control-allow-credentials: true\r\naccess-control-expose-headers: x-total\r\ncontent-length: 2\r\n\r\nh1",
     )?;
-    // Another origin gets the response without the fields: its browser keeps it from the page.
+    // Another origin gets the response without the fields: its browser keeps it from the page. It still varies by
+    // origin, as does a request without one, so that a cache does not hand it to the origin that is allowed.
     await body(
         a,
         "GET /users HTTP/1.1\r\nhost: a\r\norigin: https://evil.example\r\n\r\n",
-        "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nh1",
+        "HTTP/1.1 200 OK\r\nvary: origin\r\ncontent-length: 2\r\n\r\nh1",
     )?;
+    await body(a, "GET /users HTTP/1.1\r\nhost: a\r\n\r\n", "HTTP/1.1 200 OK\r\nvary: origin\r\ncontent-length: 2\r\n\r\nh1")?;
     await body(
         a,
         "OPTIONS /users HTTP/1.1\r\nhost: a\r\norigin: https://app.example\r\naccess-control-request-method: POST\r\n\r\n",
         "HTTP/1.1 204 No Content\r\naccess-control-allow-origin: https://app.example\r\nvary: origin\r\naccess-control-allow-credentials: true\r\naccess-control-allow-methods: GET, POST\r\naccess-control-allow-headers: content-type\r\naccess-control-max-age: 60\r\n\r\n",
+    )?;
+    return Ok();
+}
+
+@test
+async fn corsCredentialsNeedListedOrigins() -> Result<void, TestFailure> {
+    var options = alloc(CorsOptions.any())?;
+    options.allowCredentials();
+    var a = routed(App<St>.create(state(), quiet()))?;
+    routed(a.use(filtered(Cors.create(options))?))?;
+    routed(a.get("/users", named(1)?))?;
+    // Without a list of origins, credentials are never allowed and the origin is never reflected.
+    await body(
+        a,
+        "GET /users HTTP/1.1\r\nhost: a\r\norigin: https://evil.example\r\n\r\n",
+        "HTTP/1.1 200 OK\r\naccess-control-allow-origin: *\r\ncontent-length: 2\r\n\r\nh1",
     )?;
     return Ok();
 }
@@ -162,6 +180,15 @@ async fn redirectToHttps() -> Result<void, TestFailure> {
         "GET / HTTP/1.1\r\nhost: [::1]:8080\r\n\r\n",
         "HTTP/1.1 308 Permanent Redirect\r\nlocation: https://[::1]:8443/\r\ncontent-length: 0\r\n\r\n",
     )?;
+    // A host that is not a host name is refused, not copied into the location.
+    await body(
+        b,
+        "GET /p HTTP/1.1\r\nhost: evil.example/x?\r\n\r\n",
+        "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+    )?;
+    await body(b, "GET /p HTTP/1.1\r\nhost: a:\r\n\r\n", "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n")?;
+    // A host RFC 3986 allows (sub-delims) but that is no host name: refused by the filter, not the driver.
+    await body(b, "GET /p HTTP/1.1\r\nhost: a;b\r\n\r\n", "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n")?;
     return Ok();
 }
 

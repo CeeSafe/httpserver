@@ -69,8 +69,8 @@ public struct Trace {
 
     /// 64 bits that differ from the last (SplitMix64), never 0.
     fn fresh(borrow this) -> u64 {
-        let n = this.counter.load().wrappingAdd(0x9E3779B97F4A7C15);
-        this.counter.store(n);
+        // One atomic step, so two threads never draw the same number.
+        let n = this.counter.fetchAdd(0x9E3779B97F4A7C15).wrappingAdd(0x9E3779B97F4A7C15);
         var z = n;
         z = (z ^ (z >> 30)).wrappingMul(0xBF58476D1CE4E5B9);
         z = (z ^ (z >> 27)).wrappingMul(0x94D049BB133111EB);

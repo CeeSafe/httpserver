@@ -36,10 +36,10 @@ extern "C" {
 /// The most workers a supervisor runs: what fits the page of beats.
 public fn maxWorkers() -> u32 => 256;
 
-/// The argument a worker is started with, before its index and generation: `--httpserver-worker=3.1`. It is the
-/// last one. A place has two generations, 0 and 1, so that a worker started in the place of one that drains has
-/// words and a ring of the bus of its own.
-fn workerFlag() -> StringView => "--httpserver-worker=";
+/// The environment variable a worker is started with (ceesafec ADR 0258), its index and generation: `3.1`. The
+/// program's own arguments are passed on unchanged. A place has two generations, 0 and 1, so that a worker started
+/// in the place of one that drains has words and a ring of the bus of its own.
+fn workerVariable() -> StringView => "HTTPSERVER_WORKER";
 
 /// What a supervisor is told.
 public struct SupervisorOptions {
@@ -165,11 +165,10 @@ public struct Worker {
 
     /// Tells the supervisor this worker's event loop is turning.
     /// Safety: the slot is this worker's word of the page the supervisor handed it, which stays mapped for the life
-    /// of the process; only this worker writes it, and the parent reads it whole (an aligned 64-bit word).
+    /// of the process; it is an aligned 64-bit word, only ever accessed atomically, here and by the parent.
     public fn beat(borrow this) {
         if (this.slot != 0) {
-            let word = this.slot as *mut u64;
-            unsafe { word.write(word.read() + 1); }
+            let _ = unsafe { Ptr.toBorrow(this.slot as *mut AtomicU64) }.fetchAdd(1);
         }
     }
 }
@@ -251,10 +250,13 @@ public struct Supervisor {
         var supervisor = Supervisor {
             options: options,
             me: match (seat) {
-                Some(s) => Some(s / 2),
+                Some((index, _)) => Some(index),
                 null => null,
             },
-            generation: (seat ?? 0) % 2,
+            generation: match (seat) {
+                Some((_, generation)) => generation,
+                null => 0,
+            },
             beats: 0,
             shared: false,
             handover: Handover.create(),
@@ -377,7 +379,13 @@ public struct Supervisor {
             Some(i) => {
                 if (this.options.memoryBytes != 0) {
                     var limit = [this.options.memoryBytes; 2];
-                    unsafe { setrlimit(RLIMIT_AS, borrow limit[0] as *u64 as *rlimit); }
+                    let failed = unsafe { setrlimit(RLIMIT_AS, borrow limit[0] as *u64 as *rlimit) } != 0;
+                    if (failed) {
+                        // Said, not hidden: the worker runs, but nothing bounds its memory.
+                        let _ = Console.writeLine(
+                            "worker: the system refused the memory limit (setrlimit RLIMIT_AS): memoryBytes is not applied",
+                        );
+                    }
                 }
                 let seat = (i * 2 + this.generation) as usize;
                 Process.exit(main.run(Worker {
@@ -406,22 +414,14 @@ public struct Supervisor {
     }
 }
 
-/// The worker's seat, its index times two plus its generation, from its last argument (`--httpserver-worker=3.1`;
-/// `3` alone is generation 0); null in a process that was not started as a worker.
-fn workerSeat() -> u32? {
-    let count = Process.argumentCount();
-    if (count < 2) {
-        return null;
-    }
-    let last = Process.argument(count - 1) ?? { return null; };
-    let flag = workerFlag();
-    if (!last.startsWith(flag)) {
-        return null;
-    }
-    let digits = last.bytes();
+/// The worker's index and generation, from the environment (`HTTPSERVER_WORKER=3.1`; `3` alone is generation 0);
+/// null in a process that was not started as a worker.
+fn workerSeat() -> (u32, u32)? {
+    let value = Environment.variable(workerVariable()) ?? { return null; };
+    let digits = value.bytes();
     var end = digits.length;
     var generation: u32 = 0;
-    if (end >= flag.length + 2 && digits[end - 2] == 46) {
+    if (end >= 3 && digits[end - 2] == 46) {
         // `.0` or `.1`
         let g = digits[end - 1];
         if (g != 48 && g != 49) {
@@ -430,18 +430,17 @@ fn workerSeat() -> u32? {
         generation = (g - 48) as u32;
         end -= 2;
     }
-    if (end == flag.length || end > flag.length + 3) {
+    if (end == 0 || end > 3) {
         return null;
     }
     var n: u32 = 0;
-    for (i in flag.length..end) {
-        let d = digits[i];
+    for (d in digits[0..end]) {
         if (d < 48 || d > 57) {
             return null;
         }
         n = n * 10 + (d - 48) as u32;
     }
-    return Some(n * 2 + generation);
+    return Some((n, generation));
 }
 
 /// A worker's process as the parent sees it.
@@ -469,13 +468,13 @@ fn stateAt(beats: usize, seat: usize) -> usize => beats + (maxWorkers() as usize
 
 /// A seat's beat.
 /// Safety: the pages hold `maxWorkers()` places of two seats, mapped for the life of the process; the callers pass
-/// a seat of a place below the count of workers. A beat is an aligned word only its worker writes.
-fn beatOf(beats: usize, seat: usize) -> u64 => unsafe { (beatAt(beats, seat) as *u64).read() };
+/// a seat of a place below the count of workers. A beat is an aligned word, only ever accessed atomically.
+fn beatOf(beats: usize, seat: usize) -> u64 => unsafe { Ptr.toBorrow(beatAt(beats, seat) as *mut AtomicU64).load() };
 
 /// Sets a seat's beat and state to 0, before a worker is started in it.
 /// Safety: as beatOf; no worker runs in the seat.
 fn clearSeat(beats: usize, seat: usize) {
-    unsafe { (beatAt(beats, seat) as *mut u64).write(0); }
+    unsafe { Ptr.toBorrow(beatAt(beats, seat) as *mut AtomicU64).store(0); }
     stateStore(beats, seat, 0);
 }
 
@@ -487,6 +486,29 @@ fn stateLoad(beats: usize, seat: usize) -> u64 =>
 /// Safety: as stateLoad.
 fn stateStore(beats: usize, seat: usize, value: u64) {
     unsafe { Ptr.toBorrow(stateAt(beats, seat) as *mut AtomicU64).store(value); }
+}
+
+/// Whether the seat's worker has ended and how, and its process id; null and 0 for an empty seat. A poll that fails
+/// is taken as an end with status -1.
+fn polled(seat: borrow mut ChildProcess?) -> (ChildExit?, u64) {
+    match (seat) {
+        Some(child) => {
+            let pid = child.id();
+            match (child.poll()) {
+                Ok(exit) => { return (exit, pid); }
+                Err(_) => { return (Some(ChildExit.Status(-1)), pid); }
+            }
+        }
+        null => { return (null, 0); }
+    }
+}
+
+/// Whether a signal ended a worker, and the signal's number or the status it exited with.
+fn exitOf(exit: ChildExit) -> (bool, i32) {
+    match (exit) {
+        ChildExit.Signal(n) => { return (true, n); }
+        ChildExit.Status(n) => { return (false, n); }
+    }
 }
 
 /// One line on standard output: `supervisor: worker <index> (pid <pid>) <what> <number>`.
@@ -514,16 +536,16 @@ async fn say(options: borrow SupervisorOptions, index: usize, pid: u64, what: St
     }
 }
 
-/// Starts worker `index` in its generation `generation`: this program again, with its arguments and the worker's.
+/// Starts worker `index` in its generation `generation`: this program again, with its own arguments, told which
+/// worker it is by `HTTPSERVER_WORKER`.
 fn start(
     program: StringView,
     index: usize,
     generation: u32,
     handover: borrow Handover,
 ) -> Result<ChildProcess, IoError> {
-    var flag = [0u8; 40];
-    var w = TextWriter.create(mut flag[..]);
-    w.text(workerFlag());
+    var text = [0u8; 16];
+    var w = TextWriter.create(mut text[..]);
     w.decimal(index as u64);
     w.text(if (generation == 0) ".0" else ".1");
     let mine = StringView.fromUtf8(w.written()) ?? { return Err(IoError.InvalidInput); };
@@ -538,10 +560,11 @@ fn start(
             null => { return Err(IoError.InvalidInput); }
         }
     }
-    if (arguments.push(mine).isErr()) {
+    var options = ChildOptions.inherit();
+    if (options.setEnvironment(OsStringView.fromText(workerVariable()), OsStringView.fromText(mine)).isErr()) {
         return Err(IoError.OutOfMemory);
     }
-    return Process.spawnWith(program, arguments, ChildOptions.inherit(), handover);
+    return Process.spawnWith(program, arguments, options, handover);
 }
 
 /// The parent's loop: starts the workers, watches them, starts one in the place of a worker that asks to be replaced,
@@ -591,28 +614,10 @@ async fn watch(
         for (seat in 0..count * 2) {
             let i = seat / 2;
             let current = seat == seatOf(i, places[i].generation);
-            var ended: ChildExit? = null;
-            var pid: u64 = 0;
-            match (borrow mut children[seat]) {
-                Some(child) => {
-                    pid = child.id();
-                    match (child.poll()) {
-                        Ok(exit) => { ended = exit; }
-                        Err(_) => { ended = Some(ChildExit.Status(-1)); }
-                    }
-                }
-                null => {}
-            }
+            let (ended, pid) = polled(mut children[seat]);
             let exit = ended ?? { continue; };
             children[seat] = null;
-            let signalled = match (exit) {
-                ChildExit.Signal(_) => true,
-                ChildExit.Status(_) => false,
-            };
-            let code = match (exit) {
-                ChildExit.Signal(n) => n,
-                ChildExit.Status(n) => n,
-            };
+            let (signalled, code) = exitOf(exit);
             if (!current) {
                 if (!stopping && !retiredKilled[i] && (signalled || code != 0)) {
                     report.crashed += 1;

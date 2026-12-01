@@ -56,7 +56,7 @@ public struct Reply {
         permanent: bool,
         keepMethod: bool,
     ) -> Result<void, HandlerError> {
-        let code: u16 = if (keepMethod) (if (permanent) 308u16 else 307u16) else (if (permanent) 301u16 else 302u16);
+        let code: u16 = if (keepMethod) (if (permanent) 308 else 307) else (if (permanent) 301 else 302);
         let status = StatusCode.of(code) ?? { return Err(HandlerError.Internal); };
         exchange.header("location", location)?;
         return await exchange.send(status, "".bytes());
@@ -90,55 +90,39 @@ public struct Reply {
     }
 }
 
-fn put(out: borrow mut Vector<u8>, bytes: Slice<u8>) -> bool {
-    for (b in bytes) {
-        match (out.push(b)) {
-            Ok() => {}
-            Err(_) => { return false; }
-        }
-    }
-    return true;
-}
+/// Appends `bytes` to `out`; false if it could not grow.
+fn put(out: borrow mut Vector<u8>, bytes: Slice<u8>) -> bool => out.extend(bytes).isOk();
 
-fn putDecimal(out: borrow mut Vector<u8>, value: u64) -> bool {
-    var digits = [0u8; 20];
-    var i: usize = 20;
-    var v = value;
-    loop {
-        i -= 1;
-        digits[i] = truncate<u8>(48 + v % 10);
-        v /= 10;
-        if (v == 0) {
-            break;
-        }
-    }
-    return put(out, digits[i..]);
-}
+/// Appends `value` in decimal to `out`; false if it could not grow.
+fn putDecimal(out: borrow mut Vector<u8>, value: u64) -> bool => out.appendUnsigned(value).isOk();
 
-/// `text` as the inside of a JSON string (RFC 8259 §7): quotes, backslashes and control characters escaped.
+/// `text` as the inside of a JSON string (RFC 8259 §7): quotes, backslashes and control characters escaped. Runs of
+/// bytes that need no escape are copied whole.
 fn putEscaped(out: borrow mut Vector<u8>, text: Slice<u8>) -> bool {
     let hex = "0123456789abcdef".bytes();
-    for (b in text) {
-        var ok = true;
-        if (b == 34 || b == 92) {
-            var pair = [92u8, 0u8];
-            pair[1] = b;
-            ok = put(out, pair[..]);
-        } else if (b < 32) {
+    var from: usize = 0;
+    for (i in 0..text.length) {
+        let b = text[i];
+        if (b != 34 && b != 92 && b >= 32) {
+            continue;
+        }
+        if (out.extend(text[from..i]).isErr()) {
+            return false;
+        }
+        from = i + 1;
+        let ok = if (b < 32) {
             var escape = [92u8, 117u8, 48u8, 48u8, 0u8, 0u8]; // \u00XX
             escape[4] = hex[(b >> 4) as usize];
             escape[5] = hex[(b & 15) as usize];
-            ok = put(out, escape[..]);
+            out.extend(escape[..]).isOk()
         } else {
-            var one = [0u8; 1];
-            one[0] = b;
-            ok = put(out, one[..]);
-        }
+            out.push(92).isOk() && out.push(b).isOk()
+        };
         if (!ok) {
             return false;
         }
     }
-    return true;
+    return out.extend(text[from..]).isOk();
 }
 
 /// A request's query string (`request.query()`): `name=value` pairs separated by `&`.
@@ -159,17 +143,8 @@ public struct Query {
             while (eq < end && bytes[eq] != 61) {
                 eq += 1;
             }
-            if (eq - at == wanted.length) {
-                var same = true;
-                for (i in 0..wanted.length) {
-                    if (bytes[at + i] != wanted[i]) {
-                        same = false;
-                        break;
-                    }
-                }
-                if (same) {
-                    return Some(if (eq < end) q[eq + 1..end] else q[end..end]);
-                }
+            if (bytes[at..eq] == wanted) {
+                return Some(if (eq < end) q[eq + 1..end] else q[end..end]);
             }
             at = end + 1;
         }

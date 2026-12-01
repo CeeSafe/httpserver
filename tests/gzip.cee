@@ -73,10 +73,14 @@ async fn gzipWhenItIsAcceptedAndWorthIt() -> Result<void, TestFailure> {
         at += 1;
     }
     let member = packed.view()[at + 4..];
-    // RFC 1952 §2.3: ID1, ID2, CM = 8 (deflate), no flags, no time, XFL 0, OS 255.
-    Check.equalBytes([0x1Fu8, 0x8Bu8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8][..], member[0..10])?;
+    // RFC 1952 §2.3: ID1, ID2, CM = 8 (deflate).
+    Check.equalBytes([0x1Fu8, 0x8Bu8, 8u8][..], member[0..3])?;
     // The CRC-32 and the length of the 2100 bytes, little-endian (zlib.crc32 gives 0x126B793E).
     Check.equalBytes([0x3Eu8, 0x79u8, 0x6Bu8, 0x12u8, 0x34u8, 0x08u8, 0u8, 0u8][..], member[member.length - 8..])?;
+    // And it decodes to the body.
+    var decoded = Vector<u8>.create();
+    Check.isTrue(Gzip.decompress(member, 1 << 20, mut decoded).isOk(), "a gzip member that decodes")?;
+    Check.equalBytes(plain.view()[plain.length - 2100..], decoded.view())?;
     let any = await served(a, "GET /big HTTP/1.1\r\nhost: a\r\naccept-encoding: *\r\n\r\n")?;
     Check.equalBytes(packed.view(), any.view())?;
     // Under the floor nothing is compressed or marked.

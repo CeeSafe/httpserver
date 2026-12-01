@@ -59,19 +59,6 @@ fn civil(local: i64) -> Civil {
     };
 }
 
-/// `text` without the spaces and tabs at its ends.
-fn trimmed(text: Slice<u8>) -> Slice<u8> {
-    var from: usize = 0;
-    var to = text.length;
-    while (from < to && (text[from] == 32 || text[from] == 9)) {
-        from += 1;
-    }
-    while (to > from && (text[to - 1] == 32 || text[to - 1] == 9)) {
-        to -= 1;
-    }
-    return text[from..to];
-}
-
 /// The number `text` is: decimal digits, or with `names` the first three letters of a month (1 to 12) or of a day
 /// of the week (Sunday 0), in either case.
 fn cronValue(text: Slice<u8>, names: StringView) -> u32? {
@@ -191,21 +178,21 @@ public struct Cron {
 
     /// The expression `text` is, or null if it is not one.
     public fn parse(text: StringView) -> Cron? {
-        let all = trimmed(text.bytes());
+        let all = text.bytes().trim();
         if (all.length > 0 && all[0] == 64) {
-            if (sameBytes(all, "@hourly".bytes())) {
+            if (all == "@hourly".bytes()) {
                 return Cron.parse("0 * * * *");
             }
-            if (sameBytes(all, "@daily".bytes()) || sameBytes(all, "@midnight".bytes())) {
+            if ((all == "@daily".bytes()) || (all == "@midnight".bytes())) {
                 return Cron.parse("0 0 * * *");
             }
-            if (sameBytes(all, "@weekly".bytes())) {
+            if (all == "@weekly".bytes()) {
                 return Cron.parse("0 0 * * 0");
             }
-            if (sameBytes(all, "@monthly".bytes())) {
+            if (all == "@monthly".bytes()) {
                 return Cron.parse("0 0 1 * *");
             }
-            if (sameBytes(all, "@yearly".bytes()) || sameBytes(all, "@annually".bytes())) {
+            if ((all == "@yearly".bytes()) || (all == "@annually".bytes())) {
                 return Cron.parse("0 0 1 1 *");
             }
             return null;

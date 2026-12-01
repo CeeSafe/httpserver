@@ -55,8 +55,10 @@ public struct CorsOptions {
         return appendTo(mut this.exposed, list.bytes());
     }
 
-    /// Allows requests with credentials (cookies, HTTP authentication). The allowed origin is then always the
-    /// request's own, never `*`, as the protocol requires.
+    /// Allows requests with credentials (cookies, HTTP authentication) from the origins named with `allowOrigin`:
+    /// the allowed origin is then the request's own, never `*`, as the protocol requires. Without a list of origins
+    /// it has no effect: every origin is answered `*` and none is told credentials are allowed, since reflecting
+    /// any origin with credentials would let every site read a signed-in user's responses.
     public fn allowCredentials(borrow mut this) {
         this.credentials = true;
     }
@@ -71,12 +73,7 @@ public struct CorsOptions {
     }
 }
 
-fn appendTo(out: borrow mut Vector<u8>, bytes: Slice<u8>) -> Result<void, AllocError> {
-    for (b in bytes) {
-        out.push(b)?;
-    }
-    return Ok();
-}
+fn appendTo(out: borrow mut Vector<u8>, bytes: Slice<u8>) -> Result<void, AllocError> => out.extend(bytes);
 
 /// The CORS middleware. A request without `Origin`, or from an origin not allowed, goes on untouched: the browser,
 /// seeing no `Access-Control-Allow-Origin`, keeps the response from the page. A preflight (OPTIONS with
@@ -91,7 +88,7 @@ public struct Cors {
             return true;
         }
         for (i in 0..this.options.origins.length) {
-            if (sameBytes(this.options.origins[i].view(), origin)) {
+            if (this.options.origins[i].view() == origin) {
                 return true;
             }
         }
@@ -106,18 +103,27 @@ impl<S: Send + Share> Middleware<S> for Cors {
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<Flow, HandlerError> {
-        let origin = request.headers().get(HeaderName.Origin) ?? { return Ok(Flow.Continue); };
+        // With a list, the answer depends on who asks, also for an origin refused or no origin at all: caches must
+        // know, or one origin's answer is given to another.
+        let listed = this.options.origins.length > 0;
+        let origin = request.headers().get(HeaderName.Origin) ?? {
+            if (listed) {
+                exchange.header("vary", "origin".bytes())?;
+            }
+            return Ok(Flow.Continue);
+        };
         if (!this.allows(origin)) {
+            exchange.header("vary", "origin".bytes())?;
             return Ok(Flow.Continue);
         }
-        let wildcard = this.options.origins.length == 0 && !this.options.credentials;
-        if (wildcard) {
-            exchange.header("access-control-allow-origin", "*".bytes())?;
-        } else {
+        if (listed) {
             exchange.header("access-control-allow-origin", origin)?;
-            exchange.header("vary", "origin".bytes())?; // the answer depends on who asks: caches must know
+            exchange.header("vary", "origin".bytes())?;
+        } else {
+            exchange.header("access-control-allow-origin", "*".bytes())?;
         }
-        if (this.options.credentials) {
+        // Credentials only for origins named one by one: never with `*`, and never for any origin that asks.
+        if (this.options.credentials && listed) {
             exchange.header("access-control-allow-credentials", "true".bytes())?;
         }
         let asked = request.headers().getNamed("access-control-request-method");

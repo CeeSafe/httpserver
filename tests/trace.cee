@@ -58,7 +58,7 @@ async fn aRequestsPlaceInATrace() -> Result<void, TestFailure> {
     let head = "HTTP/1.1 200 OK\r\ntraceresponse: 00-0af7651916cd43dd8448eb211c80319c-".bytes();
     Check.equalBytes(head, got.view()[0..head.length])?;
     let span = got.view()[head.length..head.length + 16];
-    Check.isTrue(isId(span, 16) && !sameBytes(span, "b7ad6b7169203331".bytes()), "a span of its own")?;
+    Check.isTrue(isId(span, 16) && span != "b7ad6b7169203331".bytes(), "a span of its own")?;
     var rest = Vector<u8>.create();
     let ok = put(mut rest, "-01\r\ncontent-length: 122\r\n\r\n0af7651916cd43dd8448eb211c80319c|".bytes())
         && put(mut rest, span)
@@ -84,8 +84,8 @@ async fn aRequestsPlaceInATrace() -> Result<void, TestFailure> {
         Check.equalBytes(start, fresh.view()[0..start.length])?;
         let id = fresh.view()[start.length..start.length + 32];
         Check.isTrue(isId(id, 32), "a trace id")?;
-        Check.isTrue(!sameBytes(id, "0af7651916cd43dd8448eb211c80319c".bytes()), "not the caller's")?;
-        Check.isTrue(!sameBytes(id, last.view()), "not the last one's")?;
+        Check.isTrue(id != "0af7651916cd43dd8448eb211c80319c".bytes(), "not the caller's")?;
+        Check.isTrue(id != last.view(), "not the last one's")?;
         last.clear();
         Check.isTrue(put(mut last, id), "memory")?;
         Check.isTrue(isId(fresh.view()[start.length + 33..start.length + 49], 16), "a span id")?;

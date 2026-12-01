@@ -56,12 +56,8 @@ public struct Upload {
     public fn create(boundary: Slice<u8>, bufferBytes: usize) -> Result<Upload, AllocError> {
         var delimiter = Vector<u8>.create();
         delimiter.reserve(boundary.length + 4)?;
-        for (b in "\r\n--".bytes()) {
-            delimiter.push(b)?;
-        }
-        for (b in boundary) {
-            delimiter.push(b)?;
-        }
+        delimiter.extend("\r\n--".bytes())?;
+        delimiter.extend(boundary)?;
         let least = delimiter.length * 2 + 1024;
         var buffer = OwnedBuffer.create(if (bufferBytes < least) least else bufferBytes)?;
         // The first delimiter has no line end before it if nothing precedes it: this one stands in.
@@ -146,7 +142,7 @@ public struct Upload {
         }
         var at = from;
         while (at + needle.length <= b.length) {
-            if (b[at] == needle[0] && sameBytes(b[at..at + needle.length], needle)) {
+            if (b[at] == needle[0] && (b[at..at + needle.length] == needle)) {
                 return Some(at);
             }
             at += 1;

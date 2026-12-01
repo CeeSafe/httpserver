@@ -385,3 +385,49 @@ streams one by one (Web ADR 0016 §2.3, merged as `79ae138`). Two more came with
   sanitized build of the benchmark server under `CW_ISOLATED=1` needs 0.77.2 for a trap not to fail its exit.
 
 httpserver asks for 0.77.2 and pins CeeSafe.Web at `79ae138`.
+
+## What ceesafec 0.86.0 to 0.95.38 let httpserver drop (2026-12-01)
+
+Read against 0.95.38, the package still checked clean; these workarounds had become unnecessary and are gone:
+
+- **Tuples (ADR 0285).** The supervisor's `workerSeat` packed a worker's index and generation into one number
+  (`index * 2 + generation`) and its loop matched a `ChildExit` twice for whether a signal ended it and its number;
+  both now return `(u32, u32)?` and `(bool, i32)`. The rate limit's private `Hit` struct is a `(u32, u64)` result.
+  Met on the way: a tuple literal is accepted after `return` and in `let (a, b) = (…)`, not as the value of a `match`
+  arm or of an expression-bodied function (`=> match (e) { A => (1, 2), … }` is N0100), so each became a function
+  with `return (…)` in statement arms. `Router.paramRange` keeps its public `Range` struct, for the names.
+- **A child's environment (ADR 0258).** A worker is told which one it is by `HTTPSERVER_WORKER=<index>.<generation>`,
+  no longer by a last argument the program then saw (the S4 bullet above).
+- **A static that owns memory (ADR 0211, constant mutexes in 0.94.5).** `kept` (shared.cee) keeps each mapping in a
+  `static Mutex<Vector<SharedMemory>>`, in place of `Vector.intoRaw` and an `unsafe` `fromRaw` that forgot it (the
+  0.71.0 bullet above).
+- **lib/std's gzip and CRC-32.** `deflate.cee` (fixed Huffman codes, from httpclient) and `Compression`'s own CRC table
+  are replaced by `Deflater` in the gzip format (0.90.0) and its `Crc32` (0.86.0), both older than the 0.91.0 the
+  package asked for. `Compression` keeps a few encoders and lends one to a request at a time; its lock is held only to
+  take and give back, so a request paused by the slice in the middle of a large body no longer leaves every other
+  response uncompressed, which the one encoder behind one lock did. Measured against the earlier encoder on an
+  Apple M1 (README.md, "Measured"): 33% more `/gz/65536` a second and 22% fewer bytes, 19% more `/gz/4096` and 16%
+  fewer bytes.
+- **Bytes.** `Vector.extend`, `appendUnsigned`, slice `==`, `startsWith`, `trim`, `Vector.retain` and `Result.mapErr`
+  (ADR 0209) replace byte-at-a-time copies and comparisons (`sameBytes`, `prefixOf`, `trimmed`, the loops in
+  `put`, `copyInto`, `appendTo`) and about twenty `match` blocks that turned an `AllocError` into `OutOfMemory`.
+  The `308u16` suffixes S1 needed are gone.
+
+Still needed: `struct rlimit` passed as two `u64` (N0294 is unchanged), and pointers kept as `usize` (S12).
+
+Fixed in the same pass, found while reading:
+
+- `Cors` with no list of origins and `allowCredentials` reflected any `Origin` with `allow-credentials: true`, so
+  every site could read a signed-in user's responses. Credentials now go only to origins listed one by one, and with
+  a list every response is `vary: origin`, the refused and the origin-less ones too.
+- The bus copied messages a byte at a time with plain loads and stores around its atomic marks; Arm may reorder
+  those, so a reader could accept a message overwritten while it read it. Messages are now 8-byte words stored
+  Release and loaded Acquire.
+- `HttpsRedirect` copied the client's `Host` into `Location`; a host that is not a name, an IP literal and a port is
+  now 400, as is a target that is not origin-form.
+- `OutputCache.send` answered 304 before it set `Vary`.
+- A worker ignored a failed `setrlimit`; it now says so. Beats are read and written atomically, and the cache's
+  counters and `Trace`'s ids use `fetchAdd`.
+- The `Alt-Svc` value is written once by `advertiseHttp3`, not for each response.
+- tests/poisoned.cee's three hook tests pass without checking anything when the build has no trap hooks, so a plain
+  `ceesafec test` is clean; CI's build with `-DHTTPSERVER_TRAP_HOOKS=1` still runs them.

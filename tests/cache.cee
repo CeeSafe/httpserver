@@ -156,12 +156,12 @@ async fn responsesThatVary() -> Result<void, TestFailure> {
         fr.view(),
     )?;
     let de = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: de\r\n\r\n")?;
-    Check.isTrue(sameBytes(de.view()[de.length - 3..], "de2".bytes()), "German, the second run")?;
+    Check.isTrue(de.view()[de.length - 3..] == "de2".bytes(), "German, the second run")?;
     let none = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\n\r\n")?;
-    Check.isTrue(sameBytes(none.view()[none.length - 2..], "-3".bytes()), "no language, the third run")?;
+    Check.isTrue(none.view()[none.length - 2..] == "-3".bytes(), "no language, the third run")?;
     // The second field counts too.
     let paid = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: fr\r\nx-plan: paid\r\n\r\n")?;
-    Check.isTrue(sameBytes(paid.view()[paid.length - 3..], "fr4".bytes()), "another plan, the fourth run")?;
+    Check.isTrue(paid.view()[paid.length - 3..] == "fr4".bytes(), "another plan, the fourth run")?;
     // Each is answered again as it was kept.
     let frAgain = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: fr\r\n\r\n")?;
     Check.equalBytes(
@@ -169,13 +169,19 @@ async fn responsesThatVary() -> Result<void, TestFailure> {
         frAgain.view(),
     )?;
     let deAgain = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: de\r\n\r\n")?;
-    Check.isTrue(sameBytes(deAgain.view()[deAgain.length - 3..], "de2".bytes()), "German, as kept")?;
+    Check.isTrue(deAgain.view()[deAgain.length - 3..] == "de2".bytes(), "German, as kept")?;
     Check.equalU64(2, cache.get().hits())?;
     // Forgetting the target forgets every variant.
     cache.get().forget("/hello");
     let frNew = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: fr\r\n\r\n")?;
-    Check.isTrue(sameBytes(frNew.view()[frNew.length - 3..], "fr5".bytes()), "French, the fifth run")?;
+    Check.isTrue(frNew.view()[frNew.length - 3..] == "fr5".bytes(), "French, the fifth run")?;
     let deNew = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: de\r\n\r\n")?;
-    Check.isTrue(sameBytes(deNew.view()[deNew.length - 3..], "de6".bytes()), "German, the sixth run")?;
+    Check.isTrue(deNew.view()[deNew.length - 3..] == "de6".bytes(), "German, the sixth run")?;
+    // A 304 the handler's `send` answers varies as the 200 it stands for does (RFC 9110 §15.4.5).
+    cache.get().forget("/hello");
+    let unchanged = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: fr\r\nif-none-match: *\r\n\r\n")?;
+    let text = unchanged.view();
+    Check.isTrue(text.startsWith("HTTP/1.1 304".bytes()), "a 304 from the handler's send")?;
+    Check.isTrue(text.indexOf("\r\nvary: accept-language, x-plan\r\n".bytes()).isSome(), "the 304 varies")?;
     return Ok();
 }

@@ -52,7 +52,7 @@ public struct RateLimit {
     }
 
     /// `hit` in the shared words.
-    fn hitShared(borrow this, words: borrow SharedWords, key: u64, nowMs: u64) -> Hit {
+    fn hitShared(borrow this, words: borrow SharedWords, key: u64, nowMs: u64) -> (u32, u64) {
         let window = nowMs / this.windowMs;
         let leftMs = this.windowMs - nowMs % this.windowMs;
         let mark = ((key >> 48) << 48) | ((window & 0xFFFF) << 32);
@@ -64,16 +64,16 @@ public struct RateLimit {
             let before = if (same) old & 0xFFFFFFFF else 0u64;
             let count = if (before == 0xFFFFFFFF) before else before + 1;
             match (word.compareExchange(old, mark | count)) {
-                Ok(_) => { return Hit { count: truncate<u32>(count), leftMs: leftMs }; }
+                Ok(_) => { return (truncate<u32>(count), leftMs); }
                 Err(now) => { old = now; }
             }
         }
-        return Hit { count: 0, leftMs: leftMs }; // let through
+        return (0, leftMs); // let through
     }
 
     /// Counts one request of `key` at `nowMs`; how many the key has made in its window, this one included, and the
     /// milliseconds until the window ends.
-    fn hit(borrow this, key: u64, nowMs: u64) -> Hit {
+    fn hit(borrow this, key: u64, nowMs: u64) -> (u32, u64) {
         match (borrow this.common) {
             Some(words) => { return this.hitShared(words, key, nowMs); }
             null => {}
@@ -81,7 +81,7 @@ public struct RateLimit {
         // One event loop a process: the lock is free. If it is not (another thread of the application), let through.
         // `tryRecover`: each counter is written whole, so a lock a crashed request poisoned (ADR 0175) is healed, not
         // a panic for every request after it.
-        var guard = this.table.tryRecover() ?? { return Hit { count: 0, leftMs: 0 }; };
+        var guard = this.table.tryRecover() ?? { return (0, 0); };
         if (guard.poisoned()) {
             guard.heal();
         }
@@ -90,17 +90,12 @@ public struct RateLimit {
         let c = counters[slot];
         if (c.key != key || nowMs - c.startMs >= this.windowMs) {
             counters[slot] = Counter { key: key, startMs: nowMs, count: 1 };
-            return Hit { count: 1, leftMs: this.windowMs };
+            return (1, this.windowMs);
         }
         let count = if (c.count == 0xFFFFFFFF) c.count else c.count + 1;
         counters[slot] = Counter { key: key, startMs: c.startMs, count: count };
-        return Hit { count: count, leftMs: this.windowMs - (nowMs - c.startMs) };
+        return (count, this.windowMs - (nowMs - c.startMs));
     }
-}
-
-struct Hit {
-    count: u32;
-    leftMs: u64;
 }
 
 /// A client address as a number (FNV-1a over its bytes; the port is left out).
@@ -129,21 +124,21 @@ impl<S: Send + Share> Middleware<S> for RateLimit {
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<Flow, HandlerError> {
-        let hit = this.hit(addressKey(ctx.connection().peerAddress()), Clock.monotonicNanos() / 1000000);
+        let (count, leftMs) = this.hit(addressKey(ctx.connection().peerAddress()), Clock.monotonicNanos() / 1000000);
         var text = [0u8; 20];
         var w = TextWriter.create(mut text[..]);
         w.decimal(this.limit as u64);
         exchange.header("ratelimit-limit", w.written())?;
         var left = [0u8; 20];
         var l = TextWriter.create(mut left[..]);
-        l.decimal(if (hit.count >= this.limit) 0u64 else (this.limit - hit.count) as u64);
+        l.decimal(if (count >= this.limit) 0u64 else (this.limit - count) as u64);
         exchange.header("ratelimit-remaining", l.written())?;
-        if (hit.count <= this.limit) {
+        if (count <= this.limit) {
             return Ok(Flow.Continue);
         }
         var wait = [0u8; 20];
         var r = TextWriter.create(mut wait[..]);
-        r.decimal((hit.leftMs + 999) / 1000);
+        r.decimal((leftMs + 999) / 1000);
         exchange.header("retry-after", r.written())?;
         let status = StatusCode.of(429) ?? { return Err(HandlerError.Internal); };
         await Reply.problem(exchange, status, "", "the request limit for this address is reached")?;

@@ -242,8 +242,9 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   answer itself; the application's `after` runs in reverse order just before the head is sent.
 - **Stock middleware.** Each is written once for every application state (`impl<S: Send + Share> Middleware<S> for
   Cors`) and added with `use` or `useIn` like any other: `Cors` (any or listed
-  origins, credentials, preflights answered), `FixedHeaders` and `SecurityHeaders` (nosniff, frame options, referrer
-  policy, HSTS, a content security policy), `HttpsRedirect`, and `RateLimit` (requests per window per client address,
+  origins, credentials for listed origins only, preflights answered), `FixedHeaders` and `SecurityHeaders` (nosniff, frame options, referrer
+  policy, HSTS, a content security policy), `HttpsRedirect` (a `Host` that is not a host name is
+  refused, never copied into the location), and `RateLimit` (requests per window per client address,
   in a table of fixed size, 429 with `Retry-After`; `RateLimit.shared` counts in `SharedWords`, so the supervisor's
   workers enforce one limit together).
 - **What middleware leaves for the handler.** `ctx.put("user", …)` in a middleware, `ctx.value("user")` after it.
@@ -265,9 +266,10 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   the coding makes it smaller, and marks such responses `vary: accept-encoding`. A client that takes neither gets
   the body as it is, or gzip with `CodingOptions.gzip`. The package needs the two libraries (`brew install zstd
   brotli`; `apt install libzstd-dev libbrotli-dev`).
-- **gzip without a library.** `Compression.send` in the core package does the same with gzip alone, from an encoder
-  written here (fixed Huffman codes), for a program that must not depend on C libraries. `tools/gzip_check.py`
-  checks it against Python's gzip.
+- **gzip without a library.** `Compression.send` in the core package does the same with gzip alone, with lib/std's
+  encoder (`Deflater`, level 4 by default: `Compression.with` sets the level and how many encoders are kept for
+  requests to share), for a program that must not depend on C libraries. `tools/gzip_check.py` checks it against
+  Python's gzip.
 - **Replies.** `Reply.text`, `html`, `json`, `bytes`, `empty`, `redirect` and `problem` (RFC 9457).
 - **The query.** `Query.raw`, `Query.value` (decoded) and `Query.number`.
 - **Uploads as they arrive.** `Upload` reads a multipart/form-data body through the exchange, part by part and
@@ -367,8 +369,9 @@ fn supervised() -> Result<SupervisorReport, SupervisorError> {
 }
 ```
 
-A worker is told which one it is by its last argument, `--httpserver-worker=<index>.<generation>`;
-`supervisor.worker()` is null in the parent. Each place has two generations, so that a worker started in the place of
+A worker is told which one it is by the environment variable `HTTPSERVER_WORKER=<index>.<generation>` (ceesafec
+ADR 0258), so the program's arguments reach it unchanged; `supervisor.worker()` is null in the parent. A program the
+worker starts inherits the variable: one that is itself an httpserver supervisor would take itself for a worker. Each place has two generations, so that a worker started in the place of
 one that drains beats, and writes the bus (`worker.ring()`), apart from it.
 
 - A worker that ends, however it ends, is started again, after a growing pause if it keeps ending at once.
@@ -550,7 +553,13 @@ answers the same routes (server GC). One machine and one run each: read the rati
 - Compressing 64 KiB of JSON-like text for each request, one core answers 2 800 a second with Zstandard (level 3),
   1 100 with Brotli (quality 4) and 710 with the core's gzip, against 3 700 uncompressed; at 4 KiB, 25 300, 12 000 and
   10 500 against 36 800. All three send about a sixth of the bytes (0.16, 0.17, 0.17). The text is made of a few
-  repeated words, which flatters every coding.
+  repeated words, which flatters every coding. Those gzip figures are the earlier encoder's (fixed Huffman codes,
+  written here).
+- The core's gzip is now lib/std's encoder at level 4. Against the earlier one, the same bench server on the same
+  machine (an 8-core Apple M1, 64 connections, two runs of each, 2026-12-01): `/gz/65536` 1 360 to 1 400 a second
+  against 1 030 to 1 050 (+33%), sending 0.13 of the bytes against 0.17; `/gz/4096` 19 000 to 19 800 against 16 200
+  to 16 600 (+19%), 0.16 of the bytes against 0.19. The routes that do not compress were the same within that
+  machine's noise (up to 40% between two runs of one build). Not yet measured on the Linux machine above.
 - Under the supervisor, four workers answer about 275 000 `/small` a second in either listener mode. While a
   worker was made to trap twice a second, no request was answered wrongly; the load generator does not reconnect, so
   its rate fell as it lost the connections of each worker that ended.

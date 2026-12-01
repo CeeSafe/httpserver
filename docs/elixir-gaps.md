@@ -300,7 +300,7 @@ Linux was not available: what is Linux's alone (`SO_REUSEPORT` and `tcp_migrate_
   with sockets of their own. One that outlives `graceMs` after it was told is killed. `SupervisorReport.recycled`;
   the benchmark server prints it after its four numbers (`bench: recycled`).
 - **Departure from §4:** a place has two seats, one for each generation, each with a beat, a state and a ring of the
-  bus (`Worker.ring()`, `--httpserver-worker=<index>.<generation>`), where §4 had the replacement beat into the
+  bus (`Worker.ring()`, `HTTPSERVER_WORKER=<index>.<generation>`), where §4 had the replacement beat into the
   place's word. With one word the old worker, still beating while it drains, would hide a replacement that stalls.
   So the pages are 8 KiB (a beat and a state for each of 256 places and two generations), not 4 KiB. A supervisor's
   bus has two rings for each place, which doubles its memory, as §4 said.

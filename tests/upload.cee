@@ -86,8 +86,8 @@ async fn taken(a: borrow App<St>, body: Slice<u8>) -> Result<Vector<u8>, TestFai
     var out = Vector<u8>.create();
     let all = got.view();
     var at: usize = 0;
-    if (all.length > 15 && sameBytes(all[0..15], "HTTP/1.1 200 OK".bytes())) {
-        while (at + 4 <= all.length && !sameBytes(all[at..at + 4], "\r\n\r\n".bytes())) {
+    if (all.length > 15 && (all[0..15] == "HTTP/1.1 200 OK".bytes())) {
+        while (at + 4 <= all.length && all[at..at + 4] != "\r\n\r\n".bytes()) {
             at += 1;
         }
         alloc(out.reserve(all.length))?;

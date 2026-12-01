@@ -73,7 +73,7 @@ public struct Scope<region r> {
         }
         var found = this.items.length;
         for (i in 0..this.items.length) {
-            if (sameBytes(this.name(i), name.bytes())) {
+            if (this.name(i) == name.bytes()) {
                 found = i;
                 break;
             }
@@ -110,7 +110,7 @@ public struct Scope<region r> {
     /// What was `put` under `name`, or null.
     public fn value(borrow this, name: StringView) -> Slice<u8>? {
         for (i in 0..this.items.length) {
-            if (sameBytes(this.name(i), name.bytes())) {
+            if (this.name(i) == name.bytes()) {
                 let item = this.items[i];
                 return Some(this.bytes.view()[item.value as usize..(item.value + item.valueLength) as usize]);
             }

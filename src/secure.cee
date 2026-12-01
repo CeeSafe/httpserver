@@ -20,9 +20,7 @@ public struct FixedHeaders {
     public fn set(borrow mut this, name: StringView, value: StringView) -> Result<void, AllocError> {
         var f = FixedField { name: String.create(), value: Vector<u8>.create() };
         f.name.append(name)?;
-        for (b in value.bytes()) {
-            f.value.push(b)?;
-        }
+        f.value.extend(value.bytes())?;
         for (i in 0..this.fields.length) {
             if (this.fields[i].name.view() == name) {
                 this.fields[i] = f;
@@ -105,28 +103,26 @@ impl<S: Send + Share> Middleware<S> for HttpsRedirect {
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<Flow, HandlerError> {
-        let host = request.headers().get(HeaderName.Host) ?? {
+        // The host is the client's to send, and goes into the redirect: only a name, an IPv4 address or a bracketed
+        // IPv6 literal, with an optional port, is used. Anything else (a path, a user, a space, nothing at all)
+        // is a bad request, so a cache in front cannot be made to keep a redirect to another site.
+        let host = request.headers().get(HeaderName.Host) ?? "".bytes();
+        let end = hostEnd(host) ?? {
             await exchange.send(Status.badRequest(), "".bytes())?;
             return Ok(Flow.Responded);
         };
-        // The host without its port.
-        var end = host.length;
-        for (i in 0..host.length) {
-            if (host[i] == 58 && (host.length == 0 || host[0] != 91)) {
-                end = i;
-                break;
-            }
-            if (host[i] == 93) {
-                end = i + 1; // an IPv6 literal ends at its bracket
-                break;
-            }
+        let target = request.target().bytes();
+        if (target.length == 0 || target[0] != 47) {
+            // asterisk-form or absolute-form: nothing that maps onto an `https://` URL of this host
+            await exchange.send(Status.badRequest(), "".bytes())?;
+            return Ok(Flow.Responded);
         }
         var location = Vector<u8>.create();
         var ok = put(mut location, "https://".bytes()) && put(mut location, host[0..end]);
         if (this.port != 443) {
             ok = ok && put(mut location, ":".bytes()) && putDecimal(mut location, this.port as u64);
         }
-        ok = ok && put(mut location, request.target().bytes());
+        ok = ok && put(mut location, target);
         if (!ok) {
             return Err(HandlerError.Internal);
         }
@@ -137,3 +133,55 @@ impl<S: Send + Share> Middleware<S> for HttpsRedirect {
     async fn after(borrow this, request: borrow Request, head: borrow mut ResponseHead) -> Result<void, HandlerError> =>
         Ok();
 }
+
+/// Where the host name ends in `host` (a `Host` value): before its port, or after an IPv6 literal's `]`. Null unless
+/// `host` is a non-empty name of letters, digits, `-`, `.` and `_`, or a bracketed literal of hexadecimal digits,
+/// `:` and `.`, followed by nothing or by `:` and at most five digits.
+fn hostEnd(host: Slice<u8>) -> usize? {
+    if (host.length == 0) {
+        return null;
+    }
+    var end: usize = 0;
+    if (host[0] == 91) {
+        end = 1;
+        while (end < host.length && host[end] != 93) {
+            let b = host[end];
+            if (!(isHex(b) || b == 58 || b == 46)) {
+                return null;
+            }
+            end += 1;
+        }
+        if (end == host.length || end == 1) {
+            return null;
+        }
+        end += 1; // the `]`
+    } else {
+        while (end < host.length && host[end] != 58) {
+            let b = host[end];
+            if (!((isDigit(b) || (Ascii.lower(b) >= 97 && Ascii.lower(b) <= 122)) || b == 45 || b == 46 || b == 95)) {
+                return null;
+            }
+            end += 1;
+        }
+        if (end == 0) {
+            return null;
+        }
+    }
+    if (end == host.length) {
+        return Some(end);
+    }
+    let port = host[end + 1..];
+    if (host[end] != 58 || port.length == 0 || port.length > 5) {
+        return null;
+    }
+    for (b in port) {
+        if (!isDigit(b)) {
+            return null;
+        }
+    }
+    return Some(end);
+}
+
+fn isDigit(b: u8) -> bool => b >= 48 && b <= 57;
+
+fn isHex(b: u8) -> bool => isDigit(b) || (Ascii.lower(b) >= 97 && Ascii.lower(b) <= 102);

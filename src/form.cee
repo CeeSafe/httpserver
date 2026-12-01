@@ -20,7 +20,7 @@ public struct Form {
             while (eq < end && body[eq] != 61) {
                 eq += 1;
             }
-            if (sameBytes(body[at..eq], wanted)) {
+            if (body[at..eq] == wanted) {
                 return percentDecode(if (eq < end) body[eq + 1..end] else body[end..end], true, out);
             }
             at = end + 1;
@@ -128,7 +128,7 @@ public struct Multipart<region r> {
         var i = from;
         while (i + 2 + n <= b.length) {
             let lineStart = (first && i == 0) || (i >= 2 && b[i - 2] == 13 && b[i - 1] == 10);
-            if (lineStart && b[i] == 45 && b[i + 1] == 45 && sameBytes(b[i + 2..i + 2 + n], this.mark)) {
+            if (lineStart && b[i] == 45 && b[i + 1] == 45 && (b[i + 2..i + 2 + n] == this.mark)) {
                 // A delimiter's line holds nothing more than `--` or padding: `--boundaryX` in a part is data.
                 var j = i + 2 + n;
                 let closes = j + 2 <= b.length && b[j] == 45 && b[j + 1] == 45;

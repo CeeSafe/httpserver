@@ -41,6 +41,9 @@ public struct App<S: Send + Share> {
     private httpLimits: Limits;
     /// The UDP port the same application is served on over HTTP/3, advertised in `Alt-Svc`.
     private http3Port: u16?;
+    /// `alt-svc`'s value for `http3Port`, written once by `advertiseHttp3`: its bytes and its length.
+    private altSvcText: [u8; 32];
+    private altSvcLength: usize;
     private log: Box<dyn AccessLog + Send + Share>?;
     /// How long one resume of a task may compute without waiting, in milliseconds (`bound`); 0: no bound; null: the
     /// default, which depends on whether the slice can pause a task (`applyLimits`).
@@ -52,12 +55,9 @@ public struct App<S: Send + Share> {
     public fn create(state: S, limits: Limits) -> Result<App<S>, RouteError> {
         let routes = Router<S>.create()?;
         var groups = Vector<Group>.create();
-        match (groups.push(
+        groups.push(
             Group { prefix: Vector<u8>.create(), parent: 0, chain: Vector<u32>.create(), timeoutMs: 0, budgetBytes: 0 },
-        )) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        ).mapErr(outOfMemory)?;
         return Ok(App {
             appState: state,
             routes: routes,
@@ -65,6 +65,8 @@ public struct App<S: Send + Share> {
             groups: groups,
             httpLimits: limits,
             http3Port: null,
+            altSvcText: [0u8; 32],
+            altSvcLength: 0,
             log: null,
             boundMs: null,
             sliceMs: defaultSliceMs(),
@@ -81,10 +83,7 @@ public struct App<S: Send + Share> {
         if (group as usize >= this.groups.length) {
             return Err(RouteError.NoSuchGroup);
         }
-        match (this.hooks.push(m)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        this.hooks.push(m).mapErr(outOfMemory)?;
         return this.chained(group, truncate<u32>(this.hooks.length - 1));
     }
 
@@ -239,10 +238,7 @@ public struct App<S: Send + Share> {
             if ((group == 0 && g != 0) || !this.within(truncate<u32>(g), group)) {
                 continue;
             }
-            match (this.groups[g].chain.push(index)) {
-                Ok() => {}
-                Err(_) => { return Err(RouteError.OutOfMemory); }
-            }
+            this.groups[g].chain.push(index).mapErr(outOfMemory)?;
         }
         return Ok();
     }
@@ -284,10 +280,7 @@ public struct App<S: Send + Share> {
         copyInto(mut g.prefix, p)?;
         if (parent != 0) {
             for (i in 0..this.groups[parent as usize].chain.length) {
-                match (g.chain.push(this.groups[parent as usize].chain[i])) {
-                    Ok() => {}
-                    Err(_) => { return Err(RouteError.OutOfMemory); }
-                }
+                g.chain.push(this.groups[parent as usize].chain[i]).mapErr(outOfMemory)?;
             }
         }
         match (this.groups.push(g)) {
@@ -384,6 +377,7 @@ public struct App<S: Send + Share> {
     /// `alt-svc: h3=":<port>"; ma=86400` (RFC 7838 §3), unless the handler or a middleware set its own.
     public fn advertiseHttp3(borrow mut this, port: u16) {
         this.http3Port = Some(port);
+        this.altSvcLength = altSvc(port, mut this.altSvcText);
     }
 
     /// The longest one resume of a task may compute without waiting, in milliseconds; 0 for none. `run` and
@@ -561,7 +555,7 @@ impl ConnectionHandler for Serving {
         let text = clientPreface();
         let preface = text.bytes();
         let deadline = Deadline.after(this.httpLimits.headerTimeoutMs);
-        while (n < first.length && prefixOf(first[0..n], preface)) {
+        while (n < first.length && preface.startsWith(first[0..n])) {
             let got = match (await Transports.readWithin(conn, mut first[n..], deadline)) {
                 Ok(v) => v,
                 Err(NetError.TimedOut) => { return Ok(); },
@@ -572,7 +566,7 @@ impl ConnectionHandler for Serving {
             }
             n += got;
         }
-        if (n == first.length && prefixOf(first[..], preface)) {
+        if (n == first.length && preface.startsWith(first[..])) {
             return await serveH2(conn, ctx, this.app, this.httpLimits, first[..]);
         }
         if (this.httpLimits.isolateRequests) {
@@ -582,19 +576,6 @@ impl ConnectionHandler for Serving {
         let app: borrow dyn Application = this.app.get();
         return await web_http1.serveFrom(conn, ctx, app, this.httpLimits, first[0..n]);
     }
-}
-
-/// Whether `bytes` is where `whole` starts.
-fn prefixOf(bytes: Slice<u8>, whole: Slice<u8>) -> bool {
-    if (bytes.length > whole.length) {
-        return false;
-    }
-    for (i in 0..bytes.length) {
-        if (bytes[i] != whole[i]) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /// The status an access log is told: the response's, or what the driver will answer for `r` if the handler sent
@@ -688,15 +669,13 @@ impl<S: Send + Share> Application for App<S> {
             await this.hooks[entry as usize].after(request, head)?;
         }
         match (this.http3Port) {
-            Some(port) => {
+            Some(_) => {
                 let overTcp = match (request.version()) {
                     Version.Http3 => false,
                     _ => true,
                 };
                 if (overTcp && !head.has("alt-svc")) {
-                    var text = [0u8; 32];
-                    let n = altSvc(port, mut text);
-                    match (head.add("alt-svc", text[0..n])) {
+                    match (head.add("alt-svc", this.altSvcText[0..this.altSvcLength])) {
                         Ok() => {}
                         Err(_) => { return Err(HandlerError.Internal); }
                     }
@@ -710,33 +689,11 @@ impl<S: Send + Share> Application for App<S> {
 
 /// `h3=":<port>"; ma=86400` in `out`; its length.
 fn altSvc(port: u16, out: borrow mut [u8; 32]) -> usize {
-    let head = "h3=\":".bytes();
-    let tail = "\"; ma=86400".bytes();
-    var n: usize = 0;
-    for (b in head) {
-        out[n] = b;
-        n += 1;
-    }
-    var digits = [0u8; 5];
-    var k: usize = 5;
-    var v = port;
-    loop {
-        k -= 1;
-        digits[k] = 48 + truncate<u8>(v % 10);
-        v /= 10;
-        if (v == 0) {
-            break;
-        }
-    }
-    for (j in k..5) {
-        out[n] = digits[j];
-        n += 1;
-    }
-    for (b in tail) {
-        out[n] = b;
-        n += 1;
-    }
-    return n;
+    var w = TextWriter.create(mut out[..]);
+    w.text("h3=\":");
+    w.decimal(port as u64);
+    w.text("\"; ma=86400");
+    return w.written().length;
 }
 
 /// The methods in `mask` (over `Methods.index`), as an `Allow` value ("GET, HEAD, OPTIONS") in `out`; its length.

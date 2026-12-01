@@ -7,20 +7,22 @@
 // half written to trust or a lock nobody will release.
 import web_core;
 
+/// The mappings kept for the life of the process: never dropped, so never unmapped (ADR 0211: a static that comes to
+/// own memory).
+static KEPT: Mutex<Vector<SharedMemory>> = Mutex<Vector<SharedMemory>>.constant(Vector<SharedMemory>.create());
+
 /// The address of `memory`, which stays mapped for the life of the process; null if there is no memory to keep it.
-/// Safety: the vector that held the value is rebuilt empty from its own pointer and capacity, so its buffer is freed
-/// and the value is never dropped or read again.
 fn kept(memory: SharedMemory) -> usize? {
     let base = memory.address() as usize;
-    // Never unmapped: the value goes into a vector that is taken apart, so it is not dropped, and the vector's
-    // buffer is given back as that of an empty one.
-    var kept = Vector<SharedMemory>.create();
-    match (kept.push(memory)) {
-        Ok() => {}
-        Err(_) => { return null; }
+    // A lock no task can hold across a wait (nothing here awaits), so it is free; a poisoned one still holds every
+    // mapping kept before, which is all it is for.
+    var guard = KEPT.tryRecover() ?? { return null; };
+    if (guard.poisoned()) {
+        guard.heal();
     }
-    let parts = Vector.intoRaw(kept);
-    let empty = unsafe { Vector<SharedMemory>.fromRaw(parts.pointer, 0, parts.capacity) };
+    if (guard.data().push(memory).isErr()) {
+        return null;
+    }
     return Some(base);
 }
 

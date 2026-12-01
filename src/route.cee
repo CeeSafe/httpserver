@@ -131,10 +131,7 @@ public struct Router<S: Send + Share> {
     /// An empty router.
     public fn create() -> Result<Router<S>, RouteError> {
         var nodes = Vector<Node>.create();
-        match (nodes.push(newNode())) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        nodes.push(newNode()).mapErr(outOfMemory)?;
         return Ok(Router {
             nodes: nodes,
             handlers: Vector<Box<dyn Handler<S> + Send + Share>>.create(),
@@ -199,14 +196,8 @@ public struct Router<S: Send + Share> {
         if (this.nodes[node as usize].routes[m as usize] != 0) {
             return Err(RouteError.Conflict);
         }
-        match (this.handlers.push(handler)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
-        match (this.groupOf.push(group)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        this.handlers.push(handler).mapErr(outOfMemory)?;
+        this.groupOf.push(group).mapErr(outOfMemory)?;
         this.nodes[node as usize].routes[m as usize] = truncate<u32>(this.handlers.length);
         if (literalOnly) {
             this.remember(p, node)?;
@@ -219,17 +210,14 @@ public struct Router<S: Send + Share> {
         let count = this.nodes[node as usize].children.length;
         for (i in 0..count) {
             let c = this.nodes[node as usize].children[i];
-            if (sameBytes(this.nodes[c as usize].literal.view(), seg)) {
+            if (this.nodes[c as usize].literal.view() == seg) {
                 return Ok(c);
             }
         }
         var n = newNode();
         copyInto(mut n.literal, seg)?;
         let index = this.append(n)?;
-        match (this.nodes[node as usize].children.push(index)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        this.nodes[node as usize].children.push(index).mapErr(outOfMemory)?;
         return Ok(index);
     }
 
@@ -266,7 +254,7 @@ public struct Router<S: Send + Share> {
         if (wild) {
             let existing = this.nodes[node as usize].wildcard;
             if (existing != 0) {
-                if (!sameBytes(this.nodes[(existing - 1) as usize].name.view(), name)) {
+                if (this.nodes[(existing - 1) as usize].name.view() != name) {
                     return Err(RouteError.Conflict);
                 }
                 return Ok(existing - 1);
@@ -281,7 +269,7 @@ public struct Router<S: Send + Share> {
         for (i in 0..count) {
             let c = this.nodes[node as usize].params[i];
             if (this.nodes[c as usize].kind == kind) {
-                if (!sameBytes(this.nodes[c as usize].name.view(), name)) {
+                if (this.nodes[c as usize].name.view() != name) {
                     return Err(RouteError.Conflict);
                 }
                 return Ok(c);
@@ -291,10 +279,7 @@ public struct Router<S: Send + Share> {
         n.kind = kind;
         copyInto(mut n.name, name)?;
         let index = this.append(n)?;
-        match (this.nodes[node as usize].params.push(index)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        this.nodes[node as usize].params.push(index).mapErr(outOfMemory)?;
         // The plain parameter is tried last: move it to the end.
         let total = this.nodes[node as usize].params.length;
         for (i in 0..total) {
@@ -324,10 +309,7 @@ public struct Router<S: Send + Share> {
         }
         var f = Fixed { path: Vector<u8>.create(), node: node };
         copyInto(mut f.path, path)?;
-        match (this.fixed.push(f)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
+        this.fixed.push(f).mapErr(outOfMemory)?;
         var size: usize = 16;
         while (size < this.fixed.length * 2) {
             size *= 2;
@@ -364,7 +346,7 @@ public struct Router<S: Send + Share> {
             if (entry == 0) {
                 return null;
             }
-            if (sameBytes(this.fixed[(entry - 1) as usize].path.view(), path)) {
+            if (this.fixed[(entry - 1) as usize].path.view() == path) {
                 return Some(this.fixed[(entry - 1) as usize].node);
             }
             slot = (slot + 1) & (size - 1);
@@ -481,7 +463,7 @@ public struct Router<S: Send + Share> {
     public fn paramRange(borrow this, params: borrow Params, name: StringView) -> Range? {
         for (i in 0..params.n) {
             let s = params.spans[i as usize];
-            if (sameBytes(this.nodes[s.node as usize].name.view(), name.bytes())) {
+            if (this.nodes[s.node as usize].name.view() == name.bytes()) {
                 return Some(Range { start: s.start as usize, end: s.end as usize });
             }
         }
@@ -576,27 +558,11 @@ fn ofKind(seg: Slice<u8>, kind: u8) -> bool {
     return true;
 }
 
-fn sameBytes(a: Slice<u8>, b: Slice<u8>) -> bool {
-    if (a.length != b.length) {
-        return false;
-    }
-    for (i in 0..a.length) {
-        if (a[i] != b[i]) {
-            return false;
-        }
-    }
-    return true;
-}
+fn copyInto(out: borrow mut Vector<u8>, bytes: Slice<u8>) -> Result<void, RouteError> =>
+    out.extend(bytes).mapErr(outOfMemory);
 
-fn copyInto(out: borrow mut Vector<u8>, bytes: Slice<u8>) -> Result<void, RouteError> {
-    for (b in bytes) {
-        match (out.push(b)) {
-            Ok() => {}
-            Err(_) => { return Err(RouteError.OutOfMemory); }
-        }
-    }
-    return Ok();
-}
+/// What an allocation that failed is to the router.
+fn outOfMemory(e: AllocError) -> RouteError => RouteError.OutOfMemory;
 
 /// FNV-1a.
 fn pathHash(path: Slice<u8>) -> u32 {

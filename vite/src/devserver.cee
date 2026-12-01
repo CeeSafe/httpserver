@@ -25,7 +25,7 @@ public struct ViteDevServer {
             Err(_) => { return Err(IoError.OutOfMemory); }
         }
         let port = StringView.fromUtf8(portText.view()) ?? { return Err(IoError.OutOfMemory); };
-        let streams = ChildOptions { input: ChildStream.Null, output: ChildStream.Inherit, error: ChildStream.Inherit };
+        let streams = ChildOptions.streams(ChildStream.Null, ChildStream.Inherit, ChildStream.Inherit);
         var wrapped = Vector<StringView>.create();
         for (a in [
             "-c",

@@ -68,7 +68,7 @@ fn holds(request: borrow Request, tag: Slice<u8>) -> bool {
     // The comparison is weak (§8.8.3.2): a strong `"…"` the client sends back fits the weak one kept.
     let opaque = tag[2..];
     for (at in 0..named.length - opaque.length + 1) {
-        if (sameBytes(named[at..at + opaque.length], opaque)) {
+        if (named[at..at + opaque.length] == opaque) {
             return true;
         }
     }
@@ -112,10 +112,7 @@ public struct OutputCache {
             this.vary.push(44)?;
             this.vary.push(32)?;
         }
-        for (b in name.bytes()) {
-            this.vary.push(b)?;
-        }
-        return Ok();
+        return this.vary.extend(name.bytes());
     }
 
     /// The request's values of the fields varied by, a line each, into `out`. False if out of memory.
@@ -156,7 +153,7 @@ public struct OutputCache {
         match (borrow table[slot]) {
             Some(k) => {
                 let entry = k.get();
-                let same = sameBytes(entry.target.view(), target) && sameBytes(entry.variant.view(), variant);
+                let same = (entry.target.view() == target) && (entry.variant.view() == variant);
                 if (nowMs < entry.untilMs && same) {
                     return Some(k.clone());
                 }
@@ -187,10 +184,10 @@ public struct OutputCache {
             return Err(HandlerError.Internal);
         }
         let k = this.kept(request.target().bytes(), variant.view(), now) ?? {
-            this.missed.store(this.missed.load() + 1);
+            let _ = this.missed.fetchAdd(1);
             return Ok(false);
         };
-        this.found.store(this.found.load() + 1);
+        let _ = this.found.fetchAdd(1);
         let entry = k.get();
         exchange.header("etag", entry.tag.view())?;
         if (this.vary.length > 0) {
@@ -276,20 +273,22 @@ public struct OutputCache {
             _ => false,
         };
         var tag = Vector<u8>.create();
-        if (get && status.code() == 200 && tagOf(body, mut tag)) {
+        let tagged = get && status.code() == 200 && tagOf(body, mut tag);
+        if (tagged) {
             var variant = Vector<u8>.create();
             if (this.variant(request, mut variant)) {
                 let target = request.target().bytes();
                 let _ = this.keep(target, variant.view(), status, contentType, body, tag.view(), maxAgeSeconds);
             }
             exchange.header("etag", tag.view())?;
-            if (holds(request, tag.view())) {
-                let unchanged = StatusCode.of(304) ?? { return Err(HandlerError.Internal); };
-                return await exchange.send(unchanged, "".bytes());
-            }
         }
+        // `Vary` goes on a 304 as on the 200 it stands for (RFC 9110 §15.4.5), so before the 304 is sent.
         if (this.vary.length > 0) {
             exchange.header("vary", this.vary.view())?;
+        }
+        if (tagged && holds(request, tag.view())) {
+            let unchanged = StatusCode.of(304) ?? { return Err(HandlerError.Internal); };
+            return await exchange.send(unchanged, "".bytes());
         }
         if (contentType.length > 0) {
             exchange.header("content-type", contentType.bytes())?;
@@ -321,7 +320,7 @@ public struct OutputCache {
         let table = guard.data();
         for (i in 0..table.length) {
             let same = match (borrow table[i]) {
-                Some(k) => sameBytes(k.get().target.view(), target.bytes()),
+                Some(k) => k.get().target.view() == target.bytes(),
                 null => false,
             };
             if (same) {

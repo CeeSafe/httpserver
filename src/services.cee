@@ -315,14 +315,8 @@ public struct Services {
             return Ok();
         }
         // The intensity: restarts within the window, the oldest first.
-        var kept: usize = 0;
-        for (k in 0..history.length) {
-            if (now - history[k] < this.intensity.withinMs) {
-                history[kept] = history[k];
-                kept += 1;
-            }
-        }
-        history.truncate(kept);
+        let window = this.intensity.withinMs;
+        history.retain((t) => now - *t < window);
         if (history.length as u64 >= this.intensity.restarts as u64) {
             this.tell(ServiceEvent.GaveUp(truncate<u32>(i)));
             return Err(Halt.GaveUp);
