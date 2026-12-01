@@ -344,3 +344,15 @@ Web ADR 0024 §7 (61209ba, which httpserver now uses) ends the stream with the b
 gives the whole body: h2c `/64k` 39 596 to 40 415 a second at 16 connections (30 391 to 33 712 before it) and 32 684
 to 33 789 at 128 (26 944 to 27 145; Bandit 21 153), the builds alternated, two runs each. One connection does not
 move (5 016 to 5 111).
+
+### Again, with CeeSafe.Web 61209ba (2026-12-01)
+
+httpserver at c5f440b, the same setup (raw: `bench/elixir/results/2026-12-01-rq-c5f4/`); conformance clean, no
+request failed. httpserver is 1.1 to 3.8 times Bandit's rate over HTTP/1.1 and 1.3 to 3.5 times over h2c, at 17 to
+45 MiB against 161 to 184. h2c `/64k`: 5 656 a second on one connection, 33 704 at 16, **31 496 at 128** (26 840 in
+the run above; Bandit 21 322). At 1 000 crashes a second the healthy p99 is 1 490 to 1 639 µs in the three isolation
+modes (Bandit 1 883), 132 to 205 reconnections a run.
+
+Two rows look worse and are not: HTTP/1.1 `/64k` on one connection (6 552, from 9 566) answered 8 644 to 9 830 in
+three repeats of that row alone; and `spin-100ms`'s p99 (median 3 294 µs per connection) is bimodal in every run so
+far, about 1.5 or 3.0 to 3.4 ms (0.95.38's three: 3 103, 1 453, 3 176), so the median of three falls either way.
