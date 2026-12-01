@@ -169,7 +169,7 @@ What Elixir gives a request for free, and how httpserver gets it:
 | In Elixir | In httpserver |
 |---|---|
 | A crash ends the request's process; Plug answers 500 | A trap (an index out of bounds, an unwrapped `Err`) ends the connection's isolated task; with `app.isolateRequests(true)` only the request's, answered 500 with the connection kept |
-| The process's heap goes with it | What the task held is leaked and counted; after 100 crashes or 64 MiB leaked the worker is replaced, while the others keep serving |
+| The process's heap goes with it | What the task held is leaked and counted, and its socket closed; once its crashes have leaked 64 MiB the worker is replaced, while the others keep serving |
 | The scheduler preempts a process that computes | The compiler puts polls in loops and calls (`polls = true` in the manifest); past a 2 ms slice the task is paused and the worker's other requests run; past 30 s it is ended with `Overran` |
 | A supervisor restarts a crashed process | `Services` restarts a worker's long-lived tasks; the `Supervisor` restarts a worker process, and kills one whose loop stops beating |
 

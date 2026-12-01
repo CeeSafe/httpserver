@@ -431,3 +431,19 @@ Fixed in the same pass, found while reading:
 - The `Alt-Svc` value is written once by `advertiseHttp3`, not for each response.
 - tests/poisoned.cee's three hook tests pass without checking anything when the build has no trap hooks, so a plain
   `ceesafec test` is clean; CI's build with `-DHTTPSERVER_TRAP_HOOKS=1` still runs them.
+
+## What ceesafec 0.95.41 and CeeSafe.Web's Web ADRs 0024 and 0025 changed (2026-12-01)
+
+Found by the benchmark against Bandit (docs/elixir-benchmark.md) and taken upstream:
+
+- **A crash leaked its connection's descriptor** (ADR 0175 §2.4), and a worker stopped accepting near the limit of
+  1 024: `recycleCrashes` (100) existed to stay under it, and each replacement cost healthy clients a reconnection.
+  ceesafec ADR 0289 (`StreamCloser.closeCrashed`) and Web ADR 0025 close it.
+- **A per-request crash leaked about 33 KB that `leakedBytes` did not count** (the request's kit, the connection's
+  allocation): ceesafec ADR 0290 (`Isolation.given`, the root frame counted) and Web ADR 0025 count it.
+- **An HTTP/2 body was copied three times**: Web ADR 0024 sends it with one.
+
+So `recycleCrashes` is 0 by default, workers are replaced on `recycleLeakedBytes` (64 MiB), `recycleResidentBytes` is
+an optional backstop (Linux, `/proc/self/status`; lib/std has no call for a process's resident memory), and each worker
+raises its soft limit on descriptors toward the hard limit (checked on Linux: 1 024 to 1 048 576). Still to come:
+ceesafec ADR 0291, passing a draining worker's idle connections to its replacement, once these are measured further.

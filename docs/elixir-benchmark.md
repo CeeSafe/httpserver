@@ -278,3 +278,31 @@ routes here compresses, so the new gzip encoder does not show.
 - **What is left: 1000 crashes a second with isolation per connection.** The healthy p99 is 5.8 ms against Bandit's
   1.8 (3.7 before; p99.9 12.7 against 14.1), while 84 workers are replaced in the run's 11 s. Per-request isolation
   keeps it at Bandit's level (1.8 ms). The crashes' memory peaks at 52 MiB, against 116 before.
+
+## After ceesafec 0.95.41 and CeeSafe.Web's Web ADRs 0024 and 0025 (2026-12-01)
+
+What was left above, worked through: the crash tail was the workers replaced every 100 crashes, each costing its
+healthy keep-alive clients a reconnection, and the count existed because every crash leaked its connection's socket
+and a worker stopped accepting near 1 024 of them (with recycling off, four workers took 4 035 of 11 000 crashing
+connections and refused the rest). Per-request isolation leaked about 33 KB a crash that `leakedBytes` did not count,
+so its workers would have grown without bound. ceesafec ADR 0289 (`closeCrashed`) and ADR 0290 (`Isolation.given`, the
+root frame counted), released in 0.95.41, and Web ADR 0025 close the socket and count the memory; Web ADR 0024 sends
+an HTTP/2 body with one copy. httpserver's `recycleCrashes` is now 0 by default, and workers are replaced on leaked
+bytes (64 MiB). Run on the Xeon with the bench built from those branches (raw: `results-0025` on the machine, the
+earlier builds' numbers from this page's runs):
+
+| 1 000 crashes a second, healthy p99 / p99.9 | before | after | Bandit |
+|---|---|---|---|
+| isolation per connection | 5.8 / 12.7 ms (84 replacements) | **1.58 to 1.68 / 2.3 to 5.3 ms** (7 to 8) | 1.76 / 5.2 ms |
+| isolation per request | 1.8 / 5.6 ms (68 replacements) | **1.51 to 1.59 / 4.1 to 4.8 ms** (4) | |
+| peak RSS, four workers | 52 MiB | 167 to 219 MiB | 172 MiB |
+
+One worker, 1 000 crashes: its descriptors 10 before and 10 after (1 010 before); what `leakedBytes` counts against what
+RSS grew, 101 % per request (0 % before) and 112 % per connection (82 %).
+
+| h2c, 128 connections | before | after | Bandit |
+|---|---|---|---|
+| `/64k` | 22 014 to 22 247 | **31 198 to 31 243** | 21 365 |
+| `/stream` (1 MiB) | 1 737 to 1 758 | **2 132 to 2 154** | 1 356 |
+
+(Two alternating runs of each build on the same machine, four workers on CPUs 0, 1, 4, 5, h2load on the others.)

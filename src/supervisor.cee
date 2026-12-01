@@ -23,6 +23,7 @@ import web_transport;
 @header("sys/resource.h")
 extern "C" {
     const RLIMIT_AS: i32;
+    const RLIMIT_NOFILE: i32;
 
     struct rlimit {
         rlim_cur: u64;
@@ -31,6 +32,8 @@ extern "C" {
 
     @effects()
     fn setrlimit(resource: i32, limit: *rlimit) -> i32;
+    @effects()
+    fn getrlimit(resource: i32, limit: *mut rlimit) -> i32;
 }
 
 /// The most workers a supervisor runs: what fits the page of beats.
@@ -55,23 +58,30 @@ public struct SupervisorOptions {
     public memoryBytes: u64;
     /// Whether to say on standard output when a worker starts, ends or is killed.
     public log: bool;
-    /// Under `App.runIsolated`, a worker whose isolated tasks have trapped this many times drains and ends, and is
-    /// started again (`tend` watches `Isolation.report()`): each crash leaks what its connection held, its socket
-    /// among it. 0 for no such bound.
+    /// Under `App.run`, a worker whose isolated tasks have trapped this many times drains and ends, and is started
+    /// again (`tend` watches `Isolation.report()`). 0, the default, for no such bound: since ceesafec 0.95.41 and
+    /// CeeSafe.Web's Web ADR 0025 a crash closes its connection's socket (ADR 0289) and counts what it leaks,
+    /// buffers it was given included (ADR 0290), so `recycleLeakedBytes` is the bound that matters. Replacing a worker
+    /// costs its healthy keep-alive clients a reconnection each.
     public recycleCrashes: u64;
-    /// The same for the bytes the crashes leaked. 0 for no such bound.
+    /// The same for the bytes the crashes leaked (`Isolation.report().leakedBytes`). 0 for no such bound.
     public recycleLeakedBytes: u64;
+    /// The same for the worker's resident memory, whatever made it grow: a backstop for what no count sees. Read
+    /// from `/proc/self/status` (Linux) at each beat of `tend`; elsewhere it is never passed. 0, the default, for no
+    /// such bound.
+    public recycleResidentBytes: u64;
 
-    /// `workers` workers, a 5 s watch, a 10 s grace, no memory limit, the log, and a worker replaced after 100
-    /// crashes or 64 MiB leaked by them.
+    /// `workers` workers, a 5 s watch, a 10 s grace, no memory limit, the log, and a worker replaced once its crashes
+    /// have leaked 64 MiB.
     public fn defaults(workers: u32) -> SupervisorOptions => SupervisorOptions {
         workers: workers,
         stallMs: 5000,
         graceMs: 10000,
         memoryBytes: 0,
         log: true,
-        recycleCrashes: 100,
+        recycleCrashes: 0,
         recycleLeakedBytes: 64 * 1048576,
+        recycleResidentBytes: 0,
     };
 }
 
@@ -118,16 +128,28 @@ public struct Worker {
     /// The address of its word of the page of states: 0, 1 when it asks to be replaced, 2 when the parent tells it to
     /// drain. 0 without a supervisor.
     private state: usize;
-    /// `SupervisorOptions.recycleCrashes` and `recycleLeakedBytes`; 0 for none.
+    /// `SupervisorOptions.recycleCrashes`, `recycleLeakedBytes` and `recycleResidentBytes`; 0 for none.
     private crashLimit: u64;
     private leakLimit: u64;
+    private residentLimit: u64;
 
     /// A worker without a supervisor: the whole server in one process. Its beat goes nowhere, and it is never
     /// recycled.
-    public fn alone() -> Worker => Worker { place: 0, generation: 0, slot: 0, state: 0, crashLimit: 0, leakLimit: 0 };
+    public fn alone() -> Worker =>
+        Worker { place: 0, generation: 0, slot: 0, state: 0, crashLimit: 0, leakLimit: 0, residentLimit: 0 };
 
     /// Whether the isolated tasks of this process have cost it more than the supervisor allows: then it should drain
     /// and end, to be started again.
+    /// Whether this worker's resident memory has passed `SupervisorOptions.recycleResidentBytes`; false with no such
+    /// bound, or where it cannot be read (anything but Linux).
+    public async fn overgrown(borrow this) -> bool {
+        if (this.residentLimit == 0) {
+            return false;
+        }
+        let resident = await residentBytes() ?? { return false; };
+        return resident >= this.residentLimit;
+    }
+
     public fn spent(borrow this) -> bool {
         if (this.crashLimit == 0 && this.leakLimit == 0) {
             return false;
@@ -387,6 +409,7 @@ public struct Supervisor {
                         );
                     }
                 }
+                raiseDescriptorLimit();
                 let seat = (i * 2 + this.generation) as usize;
                 Process.exit(main.run(Worker {
                     place: i,
@@ -395,6 +418,7 @@ public struct Supervisor {
                     state: stateAt(this.beats, seat),
                     crashLimit: this.options.recycleCrashes,
                     leakLimit: this.options.recycleLeakedBytes,
+                    residentLimit: this.options.recycleResidentBytes,
                 }));
             }
             null => {}
@@ -816,19 +840,19 @@ public async fn tend<T>(worker: Worker, drain: borrow Drain, everyMs: u64) -> Re
     var released = false;
     loop {
         worker.beat();
-        if (!recycling && worker.spent()) {
+        if (!recycling && (worker.spent() || await worker.overgrown())) {
             recycling = true;
             if (worker.supervised()) {
                 worker.askToBeReplaced();
                 let _ = await AsyncConsole.writeLine(
-                    "worker: its isolated tasks' crashes passed the bound: asking for a worker in its place",
+                    "worker: its crashes or its memory passed the bound: asking for a worker in its place",
                 );
             }
         }
         if (recycling && !released && worker.released()) {
             released = true;
             let _ = await AsyncConsole.writeLine(
-                "worker: its isolated tasks' crashes passed the bound: draining, to be replaced",
+                "worker: its crashes or its memory passed the bound: draining, to be replaced",
             );
             drain.start();
         }
@@ -844,5 +868,63 @@ public async fn tend<T>(worker: Worker, drain: borrow Drain, everyMs: u64) -> Re
             Ok() => {}
             Err(e) => { return Err(NetErrors.fromAsync(e)); }
         }
+    }
+}
+
+/// This process's resident memory in bytes: `VmRSS` of `/proc/self/status` (Linux). Null where there is no such file
+/// or it cannot be read.
+async fn residentBytes() -> u64? {
+    var file = match (await AsyncFiles.open("/proc/self/status")) {
+        Ok(f) => f,
+        Err(_) => { return null; },
+    };
+    var buffer = [0u8; 4096];
+    var n: usize = 0;
+    while (n < buffer.length) {
+        let got = match (await AsyncFiles.read(mut file, mut buffer[n..])) {
+            Ok(g) => g,
+            Err(_) => { return null; },
+        };
+        if (got == 0) {
+            break;
+        }
+        n += got;
+    }
+    let text = buffer[0..n];
+    let at = text.indexOf("VmRSS:".bytes()) ?? { return null; };
+    var i = at + 6;
+    while (i < n && (text[i] == 32 || text[i] == 9)) {
+        i += 1;
+    }
+    var kib: u64 = 0;
+    var digits = 0;
+    while (i < n && text[i] >= 48 && text[i] <= 57) {
+        kib = kib * 10 + (text[i] - 48) as u64;
+        digits += 1;
+        i += 1;
+    }
+    return if (digits == 0) null else Some(kib * 1024);
+}
+
+/// Raises this process's soft limit on open descriptors toward its hard limit, at most 1 048 576: a server's
+/// connections each hold one, and the usual soft limit is 1 024 (256 on macOS). macOS refuses more than `OPEN_MAX`
+/// (10 240) under an unlimited hard limit, so that is tried next. Left as it was if the system refuses both.
+/// Safety: getrlimit and setrlimit read and write two `u64`, which is `struct rlimit` on LP64.
+fn raiseDescriptorLimit() {
+    var limit = [0u64; 2];
+    if (unsafe { getrlimit(RLIMIT_NOFILE, borrow mut limit[0] as *mut u64 as *mut rlimit) } != 0) {
+        return;
+    }
+    let want: u64 = if (limit[1] < 1048576) limit[1] else 1048576;
+    if (limit[0] >= want) {
+        return;
+    }
+    var raised = [want, limit[1]];
+    if (unsafe { setrlimit(RLIMIT_NOFILE, borrow raised[0] as *u64 as *rlimit) } == 0) {
+        return;
+    }
+    raised[0] = if (want < 10240) want else 10240;
+    if (raised[0] > limit[0]) {
+        let _ = unsafe { setrlimit(RLIMIT_NOFILE, borrow raised[0] as *u64 as *rlimit) };
     }
 }

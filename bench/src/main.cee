@@ -37,8 +37,9 @@
 // `net.ipv4.tcp_migrate_req = 1` (5.14 and later) not to reset what waits in its socket's queue.
 //
 // Each connection is served in an isolated task (`App.run`): a trap costs its connection, not the worker, and a
-// worker is replaced after CW_RECYCLE_CRASHES crashes (100 by default): another is started in its place at once, and
-// it drains. CW_ISOLATED=0 serves them in plain tasks (`App.runShared`), where a trap ends the worker.
+// worker is replaced once its crashes have leaked 64 MiB, after CW_RECYCLE_CRASHES crashes (0 by default: no such
+// bound), or past CW_RECYCLE_RSS_MB of resident memory (Linux; 0 by default): another is started in its place at once,
+// and it drains. CW_ISOLATED=0 serves them in plain tasks (`App.runShared`), where a trap ends the worker.
 // CW_ISOLATE_REQUESTS=1 serves each HTTP/1.1 request in an isolated task of its own (`App.isolateRequests`, Web ADR
 // 0017): a trap is then answered 500 and the connection goes on, unless part of the response had left.
 //
@@ -1133,7 +1134,8 @@ fn main() {
     options.stallMs = setting("CW_STALL_MS", 2000);
     options.graceMs = 3000;
     options.memoryBytes = setting("CW_MEMORY_MB", 0) * 1048576;
-    options.recycleCrashes = setting("CW_RECYCLE_CRASHES", 100);
+    options.recycleCrashes = setting("CW_RECYCLE_CRASHES", 0);
+    options.recycleResidentBytes = setting("CW_RECYCLE_RSS_MB", 0) * 1048576;
     // This program runs again in each worker, which makes the same calls in the same order and is handed what the
     // parent made.
     var supervisor = match (Supervisor.create(options)) {

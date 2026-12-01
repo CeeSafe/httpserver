@@ -396,9 +396,11 @@ one that drains beats, and writes the bus (`worker.ring()`), apart from it.
 isolated task (ceesafec ADR 0175, CeeSafe.Web's `ConnectionServer.runIsolated`, Web ADR 0016); `runIsolated` is its name
 before 0.2.0, kept one release, and `runShared`, with the acceptor borrowed, serves them in plain tasks, where a trap
 ends the worker. A handler that traps ends its connection, whose socket the server shuts, and the worker goes on with
-the rest. What the connection held, memory and its socket, is leaked, and `Isolation.report()` counts it. So `tend`
-replaces a worker whose isolated tasks have trapped `recycleCrashes` times (100 by default) or leaked
-`recycleLeakedBytes` (64 MiB), and the supervisor starts it again. HTTP/2 and HTTP/3 streams are isolated one by one
+the rest. What the connection held in memory is leaked, and `Isolation.report()` counts it, the buffers the server gave
+it included (ceesafec ADR 0290); its socket is closed (ceesafec ADR 0289, Web ADR 0025). So `tend` replaces a worker
+whose crashes have leaked `recycleLeakedBytes` (64 MiB), and the supervisor starts it again. `recycleCrashes` (a count
+of crashes) and `recycleResidentBytes` (the worker's resident memory, Linux) are bounds too, off by default; each
+worker raises its limit on open descriptors toward the hard limit. HTTP/2 and HTTP/3 streams are isolated one by one
 (Web ADR 0016 §2.3): a trap costs its stream, not the connection's others. A computation that never awaits costs only
 its connection or stream in a build with polls (`polls = true` in the program's manifest, ceesafec ADR 0190): `run` sets
 the application's bound, `app.bound(ms)` (1 000 ms by default, 0 for none; `Async.runBound`, ceesafec ADR 0186; the
@@ -481,7 +483,7 @@ gets most of that from a native program with no garbage collector. Against Bandi
 |---|---|---|
 | Unit of isolation | an isolated task per connection and per HTTP/2 or HTTP/3 stream; per HTTP/1.1 request with `app.isolateRequests(true)` | a process per connection, and per HTTP/2 stream |
 | A handler that crashes | its connection is reset; with per-request isolation it is answered 500 and the connection goes on | answered 500, and the connection closed |
-| What a crash held | leaked and counted (`Isolation.report()`); the worker is replaced, without refusing a connection, after 100 crashes or 64 MiB | freed with the process's heap |
+| What a crash held | its memory leaked and counted (`Isolation.report()`), its socket closed; the worker is replaced, without refusing a connection, once its crashes have leaked 64 MiB | freed with the process's heap |
 | A request that computes without waiting | paused every slice (2 ms) at the compiler's polls, and ended past its bound (30 s), in a build with `polls = true` | preempted every few thousand reductions; never ended unless the application sets a limit |
 | Memory per request | `app.budget(bytes)`: an allocation past it fails in that request alone | `max_heap_size`, a process flag, if the application sets it |
 | Time per request | `app.timeout(ms)` | none in Bandit; the application's own |
@@ -501,13 +503,17 @@ first checked by CeeSafe.Web's `conform.py`; the full tables, the method and the
 - **Memory:** 15 to 45 MiB for four workers, against 160 to 190 MiB.
 - **Crashes beside 10 000 healthy requests a second:** neither server lets one touch another client's request. At
   1 000 crashes a second with per-request isolation, httpserver's healthy p99 and p99.9 are 1.7 and 6.5 ms against
-  Bandit's 1.8 and 5.2. httpserver replaces a worker every 100 crashes, and a draining worker still answers its idle
+  Bandit's 1.8 and 5.2. httpserver then replaced a worker every 100 crashes, and a draining worker still answers its idle
   connections' next request (CeeSafe.Web's Web ADR 0019), so 22 healthy requests in 100 000 were retried on a new
   connection, where Bandit retried none. An independent benchmark on one core found what those were: the request
   read in the very turn the drain began was dropped, and on Linux it then waited out the linger, a second. Web ADR
   0021 keeps it: one worker at 200 crashes a second, healthy p99 805 ms before and 6.2 ms after
   ([docs/elixir-benchmark.md](docs/elixir-benchmark.md)). That recycling is what a garbage-collected heap does not
   need, and the gap that is left.
+- **Crashes, since ceesafec 0.95.41 and Web ADR 0025** (a crash's socket closed, its memory counted whole): with workers
+  replaced on leaked bytes only, at 1 000 crashes a second, isolation per connection gives a healthy p99 of 1.58 to
+  1.68 ms and per request 1.51 to 1.59 ms, against Bandit's 1.76, with 4 to 8 replacements in 11 s and a peak of
+  about 200 MiB for four workers (three runs each, `docs/elixir-benchmark.md`).
 - **Requests that compute beside them** (four, 100 ms at a time): healthy p99 and p99.9 1.5 and 3.1 ms under the
   2 ms slice, against Bandit's 3.8 and 9.5 ms. Two requests that never end cost neither server anything measurable.
 
@@ -597,7 +603,8 @@ environment:
 | `CW_ISOLATE_REQUESTS=1` | Each HTTP/1.1 request in an isolated task of its own (`App.isolateRequests`): a trap is answered 500 and the connection goes on |
 | `CW_RUN_SLICE_MS` | The application's slice: a request that computes this long without waiting is paused (`App.slice`, 10; 0 for none), in a build with polls |
 | `CW_RUN_BOUND_MS` | The application's bound on a request that computes without waiting (`App.bound`, 30 000 with a slice, 1000 without; 0 for none), in a build with polls |
-| `CW_RECYCLE_CRASHES` | A worker whose isolated tasks trapped this many times is replaced (100) |
+| `CW_RECYCLE_CRASHES` | A worker whose isolated tasks trapped this many times is replaced (0: no such bound) |
+| `CW_RECYCLE_RSS_MB` | A worker past this resident memory is replaced (Linux; 0: no such bound) |
 | `CW_JOBS=1` | A scheduler, a service of the worker, with a job every second: `/job`, `/job/trap/{n}` |
 | `CW_SERVICE_RESTARTS` | The restarts of a service within 30 s past which the worker ends (5) |
 | `CW_WORKERS` | The most connections served at once (256) |

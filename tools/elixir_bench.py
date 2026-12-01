@@ -24,7 +24,7 @@ a browser does for a request on a reused connection, and counted as retried; one
 is not used here: when the server closes connections under it, as a worker being replaced does, it can report no
 requests at all for a run in which the server answered thousands.) Every row records the healthy latency
 percentiles, its retried and failed requests and the connections it opened, the fault client's outcomes, the server's
-RSS before, at peak and after, and its process count (httpserver replaces a worker after 100 crashes). Scenarios:
+RSS before, at peak and after, and its process count (httpserver replaces a worker once its crashes leak 64 MiB). Scenarios:
   baseline        no faults
   crash-100/s     GET /crash 100 times a second, from 32 keep-alive connections that reconnect when closed
   crash-1000/s    the same, 1000 a second

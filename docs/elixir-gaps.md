@@ -51,8 +51,10 @@ The order of work is in §5, the questions in §6.
 - The bound is the program's: the benchmark server calls `Async.runBound(bound, RunBound.Count)` when
   `CW_RUN_BOUND_MS` is set (`bench/src/main.cee:878`), and it does anything only in a build with
   `--cflag -DCEE_POLLS=1`.
-- The supervisor's recycle bounds are on by default (`SupervisorOptions.defaults`, `src/supervisor.cee:63`:
-  `recycleCrashes` 100, `recycleLeakedBytes` 64 MiB, `stallMs` 5 000).
+- The supervisor's recycle bound is on by default (`SupervisorOptions.defaults`: `recycleLeakedBytes` 64 MiB,
+  `stallMs` 5 000). `recycleCrashes` was 100 until ceesafec 0.95.41, when a crash's socket came to be closed (ceesafec
+  ADR 0289) and its memory counted whole (ADR 0290); it is 0, off, since, and `recycleResidentBytes` is an optional
+  backstop (Linux).
 
 ### The change
 
