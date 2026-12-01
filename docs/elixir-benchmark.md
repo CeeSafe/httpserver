@@ -306,3 +306,41 @@ RSS grew, 101 % per request (0 % before) and 112 % per connection (82 %).
 | `/stream` (1 MiB) | 1 737 to 1 758 | **2 132 to 2 154** | 1 356 |
 
 (Two alternating runs of each build on the same machine, four workers on CPUs 0, 1, 4, 5, h2load on the others.)
+
+## The whole run again, with the released ceesafec 0.95.41 (2026-12-01)
+
+httpserver at c754ce2 (CeeSafe.Web 8b76973) built with the released ceesafec 0.95.41 (its SHA-256 checked against
+the release's `SHA256SUMS`), Bandit's build unchanged, `tools/elixir_bench.py --speed` once and `--faults` three times
+as above (raw: `bench/elixir/results/2026-12-01-rq-0541/`). Both servers pass the conformance checks before every run;
+no request failed in any run.
+
+**Speed.** httpserver is 1.3 to 3.6 times Bandit's rate over HTTP/1.1 and 1.3 to 3.5 times over h2c, at 17 to 44 MiB
+against Bandit's 161 to 182 MiB. Against the 0.95.38 run above, most rows are within a few percent. h2c `/64k` moved
+both ways: +34 % at 16 connections and +23 % at 128 (Web ADR 0024), and **−25 % on one connection** (5 582 responses
+a second, from 7 404; 5 448 to 5 899 in three repeats). Web ADR 0024's grant of four frames costs that: a build with
+a grant of one frame answers 7 827 to 7 950 on one connection and 23 000 to 28 400 at 16 and 128. Not the socket's
+send buffer: `strace` shows every 64 KiB write taken whole. With one frame at a time the server copies the next piece
+while the client parses the last; with four, the client waits for all of it. On one connection that overlap is the
+difference; with more, the other streams fill it.
+
+**Faults** (median of three runs; healthy clients' p50 / p99 / p99.9 in µs):
+
+| 1 000 crashes a second | p50 / p99 / p99.9 | connections opened | workers replaced | peak RSS |
+|---|---|---|---|---|
+| httpserver, per connection | 628 / **1 642** / 4 349 | 186 | 6 | 188 MiB |
+| httpserver, per request | 372 / **1 543** / 3 629 | 147 | 3 | 193 MiB |
+| httpserver, 1 ms slice | 635 / 1 658 / 4 409 | 197 | 7 | 188 MiB |
+| Bandit | 412 / 1 728 / 4 492 | 64 | | 170 MiB |
+| *0.95.38, per connection* | *664 / 5 808 / 12 656* | *1 470* | *84* | *52 MiB* |
+
+At 1 000 crashes a second httpserver's healthy p99 is now below Bandit's in every isolation mode, where it was 3.4
+times it; its healthy clients reconnect 186 times in a run instead of 1 470. The price is memory: workers are now
+replaced on leaked bytes (64 MiB each), not every 100 crashes, so the peak is that of Bandit. At 100 crashes a
+second the tail is gone too (p99.9 1 950 µs per connection, from 7 848; 2 518 per request, from 4 114). The spinning
+handlers are unchanged or better (p99 1 486 to 1 594 µs, against Bandit's 3 653 to 3 676).
+
+**What it led to.** The empty DATA frame each response ended with, seen in the same traces, is gone: CeeSafe.Web's
+Web ADR 0024 §7 (61209ba, which httpserver now uses) ends the stream with the body's last DATA frame when `send`
+gives the whole body: h2c `/64k` 39 596 to 40 415 a second at 16 connections (30 391 to 33 712 before it) and 32 684
+to 33 789 at 128 (26 944 to 27 145; Bandit 21 153), the builds alternated, two runs each. One connection does not
+move (5 016 to 5 111).
