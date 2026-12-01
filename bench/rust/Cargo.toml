@@ -1,0 +1,28 @@
+# The Rust servers httpserver is measured against (docs/rust-aspnet-benchmark.md): CeeSafe.Web's comparison servers
+# (its benchmarks/servers/rust at ce4b659, Web ADR 0015 §6) with the fault routes of tools/elixir_bench.py added and
+# TLS left out. One workspace, so Cargo.lock pins every crate for all three.
+[workspace]
+resolver = "2"
+members = ["common", "hyper", "axum", "actix"]
+
+[workspace.dependencies]
+bench_common = { path = "common" }
+bytes = "=1.12.1"
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+http-body-util = "=0.1.5"
+hyper = { version = "=1.12.0", features = ["server", "http1", "http2"] }
+hyper-util = { version = "=0.1.21", features = ["server-auto", "service", "tokio"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "net", "macros"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "http2", "tokio", "json"] }
+actix-web = { version = "=4.20.0", default-features = false, features = ["macros", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.154"
+
+# Optimised, one codegen unit, LTO, as CeeSafe.Web's servers, but panics unwind (Rust's default) where those abort:
+# with `abort`, /crash would end the whole process, which is not how these servers are deployed. Unwinding, a panic
+# ends the task or the request it happens in, and what the server does then is each framework's own.
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "unwind"

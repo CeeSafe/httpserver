@@ -1,1 +1,4 @@
 out/
+bench/rust/target/
+bench/aspnet/bin/
+bench/aspnet/obj/

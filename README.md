@@ -523,6 +523,14 @@ both. The numbers above are with it, Web ADR 0019 and the 2 ms slice; docs/elixi
 The 2 ms slice then found a third fault: under a small slice the bound counted slices, not the time a request ran,
 and ceesafec 0.84.1 (ADR 0193) measures it.
 
+Against Rust's Hyper, Axum and Actix Web and ASP.NET Core 10 on Kestrel, on the same machine and harness
+([docs/rust-aspnet-benchmark.md](docs/rust-aspnet-benchmark.md), 2026-12-01): over HTTP/1.1 the Rust servers answer
+1.14 to 1.20 times httpserver's rate (level at 128 connections on `/small`, 1.8 to 2.4 times on `/stream`), over h2c
+1.38 to 1.46 times; Kestrel 0.72 and 0.75 times. They use 3 to 9 MiB where httpserver uses 17 to 45. Where httpserver
+is ahead is a handler that computes: with four computing 100 ms each, its healthy p99 stays 1.6 ms where the Rust
+servers' is 10 s and Kestrel's 1.6 s, and two that never return left a freshly started Hyper or Axum answering nothing.
+A crash costs the Rust servers least: its connection, and no memory.
+
 ## Measured
 
 Ubuntu 24.04, 8 cores, loopback, HTTP/1.1, `h2load -m 1` with 4 threads on the same machine, 8 seconds after a

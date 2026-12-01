@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""httpserver against Elixir: the bench server (bench/out/bench) and Bandit with Plug (bench/elixir), on one Linux
-machine, the servers pinned to some CPUs and the load to the others.
+"""httpserver against other servers: the bench server (bench/out/bench), Bandit with Plug (bench/elixir), Hyper, Axum
+and Actix Web (bench/rust) and ASP.NET Core on Kestrel (bench/aspnet), on one Linux machine, the servers pinned to
+some CPUs and the load to the others.
 
 usage: python3 tools/elixir_bench.py [--speed] [--faults] [--duration 10] [--conns 1,16,128] [--modes h1,h2c]
                                      [--routes small,4k,64k,stream,json,echo] [--server-cpus 0,1,4,5]
                                      [--load-cpus 2,3,6,7] [--port 18090] [--json out.json]
 
-Build first: `ceesafec build` in bench/, and `MIX_ENV=prod mix release` in bench/elixir (PATH with OTP and Elixir).
-Each server gets the server CPUs: httpserver a worker process per CPU (CW_PROCS), Bandit a scheduler per CPU
-(`+S n:n`). Everything else, h2load, the fault clients and this script, runs on the load CPUs. Neither server is
+Build first: `ceesafec build` in bench/, `MIX_ENV=prod mix release` in bench/elixir (PATH with OTP and Elixir),
+`cargo build --release` in bench/rust, and `dotnet publish -c Release -o out` in bench/aspnet (its global.json's SDK;
+CW_DOTNET names the `dotnet` that runs it, `dotnet` on PATH by default). Each server gets the server CPUs: httpserver a
+worker process per CPU (CW_PROCS), Bandit a scheduler per CPU (`+S n:n`); Tokio, Actix and .NET size their workers by
+the CPUs the process may run on, so the pinning sizes them alike. Kestrel serves h2c on the port above the HTTP/1.1
+one (it cannot serve both on one cleartext endpoint), and h2load and conform.py are pointed there for it. Everything else, h2load, the fault clients and this script, runs on the load CPUs. Neither server is
 measured unless CeeSafe.Web's conform.py (its path in CONFORM, or beside this checkout) passes on it first.
 
 --speed: for each mode, route and connection count, h2load for `duration` seconds after a one-second warm-up, one
@@ -32,13 +36,17 @@ RSS before, at peak and after, and its process count (httpserver replaces a work
   spin-forever    two requests to /spin, which never end, made at the start
 Servers: `httpserver` (each connection an isolated task: a crash costs its connection), `httpserver-req`
 (CW_ISOLATE_REQUESTS=1: a crash is answered 500 and the connection goes on), `httpserver-sliceN` (CW_RUN_SLICE_MS=N
-instead of the default 10), `bandit`.
+instead of the default 10), `bandit`, `hyper`, `axum`, `actix`, `kestrel`. For the speed runs --servers names them
+(httpserver and Bandit by default), for the faults --fault-servers.
 """
 import argparse, asyncio, json, os, pathlib, platform, signal, socket, subprocess, sys, tempfile, threading, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench" / "out" / "bench"
 RELEASE = ROOT / "bench" / "elixir" / "_build" / "prod" / "rel" / "bench_ex" / "bin" / "bench_ex"
+RUST = ROOT / "bench" / "rust" / "target" / "release"
+KESTREL = ROOT / "bench" / "aspnet" / "out" / "bench_kestrel.dll"
+DOTNET = os.environ.get("CW_DOTNET", "dotnet")
 ROUTES = {"small": "/small", "4k": "/4k", "64k": "/64k", "stream": "/stream", "json": "/json", "echo": "/echo"}
 TICK = os.sysconf("SC_CLK_TCK")
 PAGE_KIB = os.sysconf("SC_PAGE_SIZE") // 1024
@@ -59,9 +67,19 @@ def server_command(name, cpus, port):
     elif name == "bandit":
         env.update(RELEASE_DISTRIBUTION="none", ERL_FLAGS=f"+S {n}:{n}")
         cmd = [str(RELEASE), "start"]
+    elif name in ("hyper", "axum", "actix"):
+        cmd = [str(RUST / f"bench_{name}")]
+    elif name == "kestrel":
+        env["CW_H2C_PORT"] = str(h2c_port(name, port))
+        cmd = [DOTNET, str(KESTREL)]
     else:
         raise SystemExit(f"elixir_bench: no server {name}")
     return ["taskset", "-c", ",".join(map(str, cpus)), *cmd], env
+
+
+def h2c_port(name, port):
+    """Where `name` serves h2c: Kestrel on the port above, every other server on the HTTP/1.1 port."""
+    return port + 1 if name == "kestrel" else port
 
 
 class Server:
@@ -85,6 +103,7 @@ class Server:
                 pass
             self.proc.wait()
         wait_closed(self.port)
+        wait_closed(h2c_port(self.name, self.port))
 
 
 def wait_port(port, seconds):
@@ -157,7 +176,7 @@ class Watch(threading.Thread):
 
 # --- the load --------------------------------------------------------------------------------------------------------
 
-def h2load(cpus, mode, path, conns, duration, scratch, body=None):
+def h2load(cpus, mode, path, conns, duration, scratch, body=None, port=None):
     log = scratch / "latency.log"
     threads = max(1, min(len(cpus), conns))
     args = ["taskset", "-c", ",".join(map(str, cpus)), "h2load", "-D", str(duration), "--warm-up-time", "1",
@@ -165,7 +184,7 @@ def h2load(cpus, mode, path, conns, duration, scratch, body=None):
             *(["--h1"] if mode == "h1" else [])]
     if body:
         args += ["-d", str(body)]
-    r = subprocess.run(args + [f"http://127.0.0.1:{PORT}{path}"], capture_output=True, text=True)
+    r = subprocess.run(args + [f"http://127.0.0.1:{port or PORT}{path}"], capture_output=True, text=True)
     done = failed = errored = 0
     for line in r.stdout.splitlines():
         if line.startswith("requests:"):
@@ -372,7 +391,8 @@ def speed(args, servers, scratch, log):
                     before, la = tree(srv.proc.pid)[2], loadavg()
                     t0 = time.monotonic()
                     r = h2load(args.load_cpus, mode, ROUTES[route], c, args.duration, scratch,
-                               body if route == "echo" else None)
+                               body if route == "echo" else None,
+                               port=h2c_port(name, PORT) if mode == "h2c" else PORT)
                     wall = time.monotonic() - t0
                     after = tree(srv.proc.pid)[2]
                     watch.finish()
@@ -446,12 +466,23 @@ def conform(servers, cpus, log):
         if name != "httpserver" and name.startswith("httpserver"):
             continue
         srv = Server(name, cpus, PORT, log)
-        r = subprocess.run([sys.executable, str(script), "--port", str(PORT), "--name", name], capture_output=True,
-                           text=True)
+        h2c = ["--h2c-port", str(h2c_port(name, PORT))] if h2c_port(name, PORT) != PORT else []
+        r = subprocess.run([sys.executable, str(script), "--port", str(PORT), *h2c, "--name", name],
+                           capture_output=True, text=True)
         srv.stop()
         print(r.stdout.strip() or r.stderr.strip(), flush=True)
         if r.returncode != 0:
             raise SystemExit(f"elixir_bench: {name} fails the contract; nothing measured")
+
+
+def rust_crates():
+    """The versions bench/rust/Cargo.lock pins for the crates that make the Rust servers."""
+    lock = ROOT / "bench" / "rust" / "Cargo.lock"
+    if not lock.exists():
+        return None
+    import re
+    found = dict(re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"', lock.read_text()))
+    return {k: found.get(k) for k in ("hyper", "hyper-util", "axum", "actix-web", "actix-http", "tokio")}
 
 
 def environment(args):
@@ -469,6 +500,9 @@ def environment(args):
             "otp": first(["erl", "-noshell", "-eval", "io:put_chars(erlang:system_info(otp_release)), halt()."]),
             "h2load": first(["h2load", "--version"]),
             "bandit_lock": (ROOT / "bench" / "elixir" / "mix.lock").read_text() if (ROOT / "bench" / "elixir" / "mix.lock").exists() else None,
+            "rustc": first(["rustc", "--version"]),
+            "rust_crates": rust_crates(),
+            "dotnet_runtime": first(["sh", "-c", f"'{DOTNET}' --list-runtimes | grep AspNetCore | tail -1"]),
             "duration_s": args.duration, "healthy": {"rate": HEALTHY_RATE, "conns": HEALTHY_CONNS,
                                                       "procs": HEALTHY_PROCS}, "date": time.strftime("%Y-%m-%d %H:%M %Z")}
 
@@ -506,7 +540,7 @@ def main():
         conform(sorted(set(servers) | set(args.fault_servers.split(",") if args.faults else [])), args.server_cpus, log)
         out = {"environment": environment(args)}
         if args.speed:
-            out["speed"] = speed(args, [s for s in servers if s in ("httpserver", "bandit")], scratch, log)
+            out["speed"] = speed(args, [s for s in servers if not s.startswith("httpserver-")], scratch, log)
         if args.faults:
             fs = args.fault_servers.split(",")
             out["faults"] = faults(args, fs, scratch, log)
