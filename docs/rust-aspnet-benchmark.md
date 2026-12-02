@@ -146,3 +146,53 @@ python3 tools/elixir_bench.py --speed --servers httpserver,bandit,hyper,axum,act
 python3 tools/elixir_bench.py --faults --fault-servers httpserver,httpserver-req,bandit,hyper,axum,actix,kestrel \
     --json faults.json
 ```
+
+## After CeeSafe.Web's Web ADRs 0026 and 0027 (2026-12-02)
+
+The same run, the same machine and versions, with httpserver at CeeSafe.Web de8c8d0: Web ADR 0026 gathers a streamed
+response's large writes (256 KiB) before sending them, Web ADR 0027 makes a turn of the HTTP/2 serving loop one wait
+and a whole response one message (raw: `bench/rust/results/2026-12-02-rq/`). Every server passed `conform.py` before
+every run; no request failed.
+
+| Rate against httpserver (geometric mean of 18 rows) | httpserver | Hyper | Axum | Actix Web | Kestrel | Bandit |
+|---|---:|---:|---:|---:|---:|---:|
+| HTTP/1.1, 2026-12-01 | 1.00 | 1.20 | 1.16 | 1.14 | 0.72 | 0.48 |
+| HTTP/1.1, 2026-12-02 | 1.00 | 1.07 | 1.05 | 1.02 | 0.65 | 0.43 |
+| h2c, 2026-12-01 | 1.00 | 1.46 | 1.38 | 1.43 | 0.75 | 0.48 |
+| h2c, 2026-12-02 | 1.00 | 1.23 | 1.17 | 1.20 | 0.63 | 0.40 |
+
+| Route | Conns | httpserver 2026-12-01 | httpserver 2026-12-02 | Hyper, Axum, Actix Web 2026-12-02 |
+|---|---:|---:|---:|---:|
+| h2c `/small` | 1 | 8 803 | **9 614** | 11 317 to 11 555 |
+| h2c `/small` | 16 | 74 060 | **91 082** | 111 143 to 113 836 |
+| h2c `/small` | 128 | 76 137 | **95 965** | 122 658 to 133 612 |
+| h2c `/4k` | 1 | 9 087 | **10 001** | 10 822 to 11 378 |
+| h2c `/4k` | 16 | 70 163 | **86 262** | 88 363 to 113 683 |
+| h2c `/4k` | 128 | 69 926 | **86 822** | 98 366 to 115 155 |
+| h2c `/64k` | 1 | 5 572 | **5 308** | 11 713 to 13 092 |
+| h2c `/64k` | 16 | 36 974 | **44 726** | 39 922 to 44 136 |
+| h2c `/64k` | 128 | 30 646 | **39 489** | 41 761 to 46 126 |
+| h2c `/stream` | 1 | 979 | **1 498** | 486 to 1 301 |
+| h2c `/stream` | 16 | 2 321 | **2 495** | 3 415 to 3 554 |
+| h2c `/stream` | 128 | 2 081 | **2 527** | 3 460 to 3 543 |
+| h2c `/json` | 1 | 8 681 | **9 486** | 10 829 to 12 242 |
+| h2c `/json` | 16 | 68 916 | **85 221** | 102 760 to 116 444 |
+| h2c `/json` | 128 | 71 992 | **91 818** | 120 457 to 135 460 |
+| h2c `/echo` | 1 | 6 809 | **7 808** | 8 909 to 10 568 |
+| h2c `/echo` | 16 | 63 370 | **76 169** | 72 982 to 96 855 |
+| h2c `/echo` | 128 | 58 266 | **73 272** | 79 360 to 101 290 |
+| HTTP/1.1 `/stream` | 1 | 1 193 | **2 505** | 2 000 to 2 802 |
+| HTTP/1.1 `/stream` | 16 | 3 076 | **5 951** | 5 340 to 7 429 |
+| HTTP/1.1 `/stream` | 128 | 3 018 | **4 781** | 5 422 to 7 219 |
+
+- **HTTP/1.1:** the Rust servers' lead is 2 to 7 % over the 18 rows, from 14 to 20 %. `/stream`, where it was largest,
+  is 58 to 110 % faster than the day before; at 128 connections the Rust servers still answer 13 to 51 % more.
+- **h2c:** their lead is 17 to 23 %, from 38 to 46 %; on `/small`, `/4k`, `/json` and `/echo` at 16 and 128 connections
+  httpserver answers 20 to 28 % more than the day before, and `/64k` at 16 connections now matches them. `/64k` on one connection is still
+  less than half their rate (Web ADR 0024's four-frame grant: the client waits for the whole 64 KiB).
+- **Memory:** the price of gathering is at most 256 KiB a streaming response. At 128 connections on `/stream`,
+  httpserver's four workers peaked at 95 MiB over h2c (44 the day before) and 55 MiB over HTTP/1.1 (24); every other
+  row is as before (17 to 46 MiB). The Rust servers stay at 3 to 9 MiB.
+- **Faults:** unchanged. httpserver's healthy p99 at 1 000 crashes a second 1.5 to 1.6 ms, Hyper, Axum and Actix Web's
+  1.6 ms; with four handlers computing 100 ms, httpserver 1.5 to 3.6 ms (the two values that row has always taken), the
+  Rust servers 9.3 to 10.1 s; two handlers that never return still left a fresh Hyper or Axum answering nothing.

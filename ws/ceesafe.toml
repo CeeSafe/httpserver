@@ -7,7 +7,7 @@ tests = ["tests"]
 ceesafec = ">=0.95.41"
 
 [dependencies]
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_core" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_core" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_http" }
 # The WebSocket session, and the queue other tasks send through.
-web_ws = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_ws" }
+web_ws = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_ws" }

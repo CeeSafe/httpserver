@@ -1,0 +1,1010 @@
+{
+ "environment": {
+  "cpu": "Intel(R) Xeon(R) D-2123IT CPU @ 2.20GHz",
+  "threads": 8,
+  "kernel": "6.8.0-151-generic",
+  "os": "Ubuntu 24.04.5 LTS",
+  "server_cpus": [
+   0,
+   1,
+   4,
+   5
+  ],
+  "load_cpus": [
+   2,
+   3,
+   6,
+   7
+  ],
+  "ceesafec": "ceesafec 0.95.41",
+  "elixir": "Elixir 1.20.5 (compiled with Erlang/OTP 29)",
+  "otp": "29",
+  "h2load": "h2load nghttp2/1.59.0",
+  "bandit_lock": "%{\n  \"bandit\": {:hex, :bandit, \"1.15.0\", \"df5991a93535e83f9e939bee4af539e0ce17269a0d42fc63819daae60c7d23df\", [:mix], [{:hpax, \"~> 1.1\", [hex: :hpax, repo: \"hexpm\", optional: false]}, {:plug, \"~> 1.18\", [hex: :plug, repo: \"hexpm\", optional: false]}, {:telemetry, \"~> 0.4 or ~> 1.0\", [hex: :telemetry, repo: \"hexpm\", optional: false]}, {:thousand_island, \"~> 1.6\", [hex: :thousand_island, repo: \"hexpm\", optional: false]}, {:websock, \"~> 0.5\", [hex: :websock, repo: \"hexpm\", optional: false]}], \"hexpm\", \"e3b29c4a5107f4bf7dfaa263c50b9b97ddcc132622197c110e2e10a921641c44\"},\n  \"hpax\": {:hex, :hpax, \"1.1.0\", \"782931867cc23217c68fb5f68fe1a11f5e7544c7fda82c8a7019a5df5a4a1cdf\", [:mix], [], \"hexpm\", \"0b8d0f05832f55571d65ac720f79bf8994138ffbb133209dc4685eae0ad456a8\"},\n  \"jason\": {:hex, :jason, \"1.4.5\", \"2e3a008590b0b8d7388c20293e9dcc9cf3e5d642fd2a114e4cbbb52e595d940a\", [:mix], [{:decimal, \"~> 1.0 or ~> 2.0 or ~> 3.0\", [hex: :decimal, repo: \"hexpm\", optional: true]}], \"hexpm\", \"b0c823996102bcd0239b3c2444eb00409b72f6a140c1950bc8b457d836b30684\"},\n  \"mime\": {:hex, :mime, \"2.0.7\", \"b8d739037be7cd402aee1ba0306edfdef982687ee7e9859bee6198c1e7e2f128\", [:mix], [], \"hexpm\", \"6171188e399ee16023ffc5b76ce445eb6d9672e2e241d2df6050f3c771e80ccd\"},\n  \"plug\": {:hex, :plug, \"1.20.4\", \"8fca521b31eb586dbb91968dd9fa95be6b60fb40f9ca77b005361e06836aed75\", [:mix], [{:mime, \"~> 1.0 or ~> 2.0\", [hex: :mime, repo: \"hexpm\", optional: false]}, {:plug_crypto, \"~> 1.1.1 or ~> 1.2 or ~> 2.0\", [hex: :plug_crypto, repo: \"hexpm\", optional: false]}, {:telemetry, \"~> 0.4.3 or ~> 1.0\", [hex: :telemetry, repo: \"hexpm\", optional: false]}], \"hexpm\", \"96ee42c0b8b35bcb14e3e65afb85abe9bb7745a8576e8c602802bbb01e5acf72\"},\n  \"plug_crypto\": {:hex, :plug_crypto, \"2.2.1\", \"bd1d0358a2e2f5ffb818217e64c394f9d24ed191d862b7fa1bcce264ace2b8ea\", [:mix], [], \"hexpm\", \"4417ccbd8f85e627321cd07d2ab9c4b621f1fd883b9905af241f9b4b780b94b6\"},\n  \"telemetry\": {:hex, :telemetry, \"1.4.3\", \"d0333fa869361e6833d6ff8e806ff4d8553fe1332fcce0af86c7381951a1dc2f\", [:rebar3], [], \"hexpm\", \"17a63581cf2e832a238287f5fe6811e8ca1f333249f1376ad653164a3c4770d4\"},\n  \"thousand_island\": {:hex, :thousand_island, \"1.6.0\", \"d6ad7c2220c96a270cc8ca1586ec4d8bde648a4a3a53f003ce093f41beec0288\", [:mix], [{:telemetry, \"~> 0.4 or ~> 1.0\", [hex: :telemetry, repo: \"hexpm\", optional: false]}], \"hexpm\", \"4d4720470f091fc21a1311777c2ac66916c43621bffc068590c9f9bb3cd057a3\"},\n  \"websock\": {:hex, :websock, \"0.5.3\", \"2f69a6ebe810328555b6fe5c831a851f485e303a7c8ce6c5f675abeb20ebdadc\", [:mix], [], \"hexpm\", \"6105453d7fac22c712ad66fab1d45abdf049868f253cf719b625151460b8b453\"},\n}\n",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "rust_crates": {
+   "hyper": "1.12.0",
+   "hyper-util": "0.1.21",
+   "axum": "0.8.9",
+   "actix-web": "4.20.0",
+   "actix-http": "3.22.0",
+   "tokio": "1.54.1"
+  },
+  "dotnet_runtime": "Microsoft.AspNetCore.App 10.0.15 [/opt/bench/dotnet10/shared/Microsoft.AspNetCore.App]",
+  "duration_s": 10,
+  "healthy": {
+   "rate": 10000,
+   "conns": 64,
+   "procs": 2
+  },
+  "date": "2026-12-02 10:43 +03"
+ },
+ "faults": [
+  {
+   "server": "httpserver",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 406,
+    "p99_us": 1540,
+    "p999_us": 2160,
+    "max_us": 8349
+   },
+   "fault_client": {},
+   "rss_kib_before": 18304,
+   "rss_kib_peak": 21504,
+   "rss_kib_after": 20552,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "2.73"
+  },
+  {
+   "server": "httpserver",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 406,
+    "p99_us": 1564,
+    "p999_us": 1923,
+    "max_us": 7419
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 1100,
+    "connections_opened": 1100,
+    "unsent": 0
+   },
+   "rss_kib_before": 18048,
+   "rss_kib_peak": 71936,
+   "rss_kib_after": 71936,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "2.41"
+  },
+  {
+   "server": "httpserver",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 147,
+    "rate": 10000,
+    "p50_us": 627,
+    "p99_us": 1602,
+    "p999_us": 3793,
+    "max_us": 8702
+   },
+   "fault_client": {
+    "sent": 11000,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 11000,
+    "connections_opened": 11000,
+    "unsent": 0
+   },
+   "rss_kib_before": 17920,
+   "rss_kib_peak": 195456,
+   "rss_kib_after": 130944,
+   "processes_seen": 12,
+   "processes_at_start": 5,
+   "load_before": "2.08"
+  },
+  {
+   "server": "httpserver",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 545,
+    "p99_us": 1608,
+    "p999_us": 4511,
+    "max_us": 9191
+   },
+   "fault_client": {
+    "answered": 436,
+    "no_answer": 0,
+    "spin_p50_ms": 101,
+    "spin_max_ms": 105
+   },
+   "rss_kib_before": 18048,
+   "rss_kib_peak": 21760,
+   "rss_kib_after": 20984,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "2.37"
+  },
+  {
+   "server": "httpserver",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 573,
+    "p99_us": 1552,
+    "p999_us": 5284,
+    "max_us": 13343
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 18688,
+   "rss_kib_peak": 21888,
+   "rss_kib_after": 20908,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "3.05"
+  },
+  {
+   "server": "httpserver-req",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 371,
+    "p99_us": 1414,
+    "p999_us": 6936,
+    "max_us": 14596
+   },
+   "fault_client": {},
+   "rss_kib_before": 18176,
+   "rss_kib_peak": 23936,
+   "rss_kib_after": 23936,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "3.32"
+  },
+  {
+   "server": "httpserver-req",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 375,
+    "p99_us": 1430,
+    "p999_us": 2780,
+    "max_us": 8568
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 1100,
+    "other_status": 0,
+    "no_answer": 0,
+    "connections_opened": 32,
+    "unsent": 0
+   },
+   "rss_kib_before": 17920,
+   "rss_kib_peak": 57856,
+   "rss_kib_after": 57856,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "3.25"
+  },
+  {
+   "server": "httpserver-req",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 151,
+    "rate": 10000,
+    "p50_us": 373,
+    "p99_us": 1486,
+    "p999_us": 9065,
+    "max_us": 14440
+   },
+   "fault_client": {
+    "sent": 10999,
+    "answered_500": 10999,
+    "other_status": 0,
+    "no_answer": 0,
+    "connections_opened": 97,
+    "unsent": 0
+   },
+   "rss_kib_before": 18304,
+   "rss_kib_peak": 165120,
+   "rss_kib_after": 100480,
+   "processes_seen": 9,
+   "processes_at_start": 5,
+   "load_before": "2.89"
+  },
+  {
+   "server": "httpserver-req",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 569,
+    "p99_us": 3612,
+    "p999_us": 4923,
+    "max_us": 10398
+   },
+   "fault_client": {
+    "answered": 438,
+    "no_answer": 0,
+    "spin_p50_ms": 100,
+    "spin_max_ms": 107
+   },
+   "rss_kib_before": 18176,
+   "rss_kib_peak": 24832,
+   "rss_kib_after": 24704,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "3.05"
+  },
+  {
+   "server": "httpserver-req",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 478,
+    "p99_us": 1585,
+    "p999_us": 9656,
+    "max_us": 17291
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 18432,
+   "rss_kib_peak": 23936,
+   "rss_kib_after": 23936,
+   "processes_seen": 5,
+   "processes_at_start": 5,
+   "load_before": "3.68"
+  },
+  {
+   "server": "bandit",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 360,
+    "p99_us": 1437,
+    "p999_us": 3816,
+    "max_us": 11608
+   },
+   "fault_client": {},
+   "rss_kib_before": 173268,
+   "rss_kib_peak": 177364,
+   "rss_kib_after": 165552,
+   "processes_seen": 2,
+   "processes_at_start": 2,
+   "load_before": "3.58"
+  },
+  {
+   "server": "bandit",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 380,
+    "p99_us": 4342,
+    "p999_us": 12990,
+    "max_us": 18811
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 1100,
+    "other_status": 0,
+    "no_answer": 0,
+    "connections_opened": 1100,
+    "unsent": 0
+   },
+   "rss_kib_before": 169568,
+   "rss_kib_peak": 172936,
+   "rss_kib_after": 166636,
+   "processes_seen": 2,
+   "processes_at_start": 2,
+   "load_before": "3.72"
+  },
+  {
+   "server": "bandit",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 492,
+    "p99_us": 5919,
+    "p999_us": 10849,
+    "max_us": 15965
+   },
+   "fault_client": {
+    "sent": 11000,
+    "answered_500": 11000,
+    "other_status": 0,
+    "no_answer": 0,
+    "connections_opened": 11000,
+    "unsent": 0
+   },
+   "rss_kib_before": 161260,
+   "rss_kib_peak": 172044,
+   "rss_kib_after": 160104,
+   "processes_seen": 2,
+   "processes_at_start": 2,
+   "load_before": "4.20"
+  },
+  {
+   "server": "bandit",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 460,
+    "p99_us": 5493,
+    "p999_us": 15708,
+    "max_us": 23885
+   },
+   "fault_client": {
+    "answered": 440,
+    "no_answer": 0,
+    "spin_p50_ms": 100,
+    "spin_max_ms": 110
+   },
+   "rss_kib_before": 175000,
+   "rss_kib_peak": 176488,
+   "rss_kib_after": 163324,
+   "processes_seen": 2,
+   "processes_at_start": 2,
+   "load_before": "4.72"
+  },
+  {
+   "server": "bandit",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 478,
+    "p99_us": 4193,
+    "p999_us": 8648,
+    "max_us": 15154
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 178432,
+   "rss_kib_peak": 181728,
+   "rss_kib_after": 166704,
+   "processes_seen": 2,
+   "processes_at_start": 2,
+   "load_before": "5.14"
+  },
+  {
+   "server": "hyper",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 450,
+    "p99_us": 1510,
+    "p999_us": 4511,
+    "max_us": 19028
+   },
+   "fault_client": {},
+   "rss_kib_before": 3328,
+   "rss_kib_peak": 5264,
+   "rss_kib_after": 4972,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "4.89"
+  },
+  {
+   "server": "hyper",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 476,
+    "p99_us": 1512,
+    "p999_us": 3076,
+    "max_us": 14676
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 1100,
+    "connections_opened": 1100,
+    "unsent": 0
+   },
+   "rss_kib_before": 3456,
+   "rss_kib_peak": 5584,
+   "rss_kib_after": 5436,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "4.83"
+  },
+  {
+   "server": "hyper",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 538,
+    "p99_us": 1579,
+    "p999_us": 4477,
+    "max_us": 12821
+   },
+   "fault_client": {
+    "sent": 11000,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 11000,
+    "connections_opened": 11000,
+    "unsent": 0
+   },
+   "rss_kib_before": 3456,
+   "rss_kib_peak": 5936,
+   "rss_kib_after": 5516,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "4.26"
+  },
+  {
+   "server": "hyper",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 5533555,
+    "p99_us": 8969655,
+    "p999_us": 9038419,
+    "max_us": 9048369
+   },
+   "fault_client": {
+    "answered": 433,
+    "no_answer": 0,
+    "spin_p50_ms": 101,
+    "spin_max_ms": 203
+   },
+   "rss_kib_before": 3328,
+   "rss_kib_peak": 5324,
+   "rss_kib_after": 5088,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.76"
+  },
+  {
+   "server": "hyper",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 0,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 100000,
+    "connections_opened": 0,
+    "rate": 10000,
+    "p50_us": null,
+    "p99_us": null,
+    "p999_us": null,
+    "max_us": null
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 3328,
+   "rss_kib_peak": 3456,
+   "rss_kib_after": 3456,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "4.16"
+  },
+  {
+   "server": "axum",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 458,
+    "p99_us": 1482,
+    "p999_us": 1757,
+    "max_us": 11140
+   },
+   "fault_client": {},
+   "rss_kib_before": 3584,
+   "rss_kib_peak": 6424,
+   "rss_kib_after": 5888,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.56"
+  },
+  {
+   "server": "axum",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 420,
+    "p99_us": 1508,
+    "p999_us": 4138,
+    "max_us": 15910
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 1100,
+    "connections_opened": 1100,
+    "unsent": 0
+   },
+   "rss_kib_before": 3712,
+   "rss_kib_peak": 6568,
+   "rss_kib_after": 6280,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.32"
+  },
+  {
+   "server": "axum",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 555,
+    "p99_us": 1589,
+    "p999_us": 5363,
+    "max_us": 16811
+   },
+   "fault_client": {
+    "sent": 11000,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 11000,
+    "connections_opened": 11000,
+    "unsent": 0
+   },
+   "rss_kib_before": 3712,
+   "rss_kib_peak": 6504,
+   "rss_kib_after": 6316,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.09"
+  },
+  {
+   "server": "axum",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 6270118,
+    "p99_us": 10119446,
+    "p999_us": 10179363,
+    "max_us": 10191961
+   },
+   "fault_client": {
+    "answered": 358,
+    "no_answer": 0,
+    "spin_p50_ms": 101,
+    "spin_max_ms": 203
+   },
+   "rss_kib_before": 3584,
+   "rss_kib_peak": 6016,
+   "rss_kib_after": 6016,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.05"
+  },
+  {
+   "server": "axum",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 0,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 100000,
+    "connections_opened": 0,
+    "rate": 10000,
+    "p50_us": null,
+    "p99_us": null,
+    "p999_us": null,
+    "max_us": null
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 3584,
+   "rss_kib_peak": 3584,
+   "rss_kib_after": 3584,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.08"
+  },
+  {
+   "server": "actix",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 393,
+    "p99_us": 1543,
+    "p999_us": 1886,
+    "max_us": 23004
+   },
+   "fault_client": {},
+   "rss_kib_before": 3840,
+   "rss_kib_peak": 4864,
+   "rss_kib_after": 4864,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "2.85"
+  },
+  {
+   "server": "actix",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 397,
+    "p99_us": 1563,
+    "p999_us": 1820,
+    "max_us": 13486
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 1100,
+    "connections_opened": 1100,
+    "unsent": 0
+   },
+   "rss_kib_before": 3712,
+   "rss_kib_peak": 5248,
+   "rss_kib_after": 5248,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "2.50"
+  },
+  {
+   "server": "actix",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 603,
+    "p99_us": 1650,
+    "p999_us": 5304,
+    "max_us": 15716
+   },
+   "fault_client": {
+    "sent": 11000,
+    "answered_500": 0,
+    "other_status": 0,
+    "no_answer": 11000,
+    "connections_opened": 11000,
+    "unsent": 0
+   },
+   "rss_kib_before": 3712,
+   "rss_kib_peak": 5248,
+   "rss_kib_after": 5248,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "2.31"
+  },
+  {
+   "server": "actix",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 6414537,
+    "p99_us": 10140136,
+    "p999_us": 10196830,
+    "max_us": 10201483
+   },
+   "fault_client": {
+    "answered": 440,
+    "no_answer": 0,
+    "spin_p50_ms": 100,
+    "spin_max_ms": 104
+   },
+   "rss_kib_before": 3840,
+   "rss_kib_peak": 4992,
+   "rss_kib_after": 4992,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "2.26"
+  },
+  {
+   "server": "actix",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 99968,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 32,
+    "connections_opened": 32,
+    "rate": 10000,
+    "p50_us": 567,
+    "p99_us": 1537,
+    "p999_us": 2012,
+    "max_us": 8712
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 4096,
+   "rss_kib_peak": 4608,
+   "rss_kib_after": 4608,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.17"
+  },
+  {
+   "server": "kestrel",
+   "fault": "baseline",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 381,
+    "p99_us": 101187,
+    "p999_us": 140805,
+    "max_us": 143405
+   },
+   "fault_client": {},
+   "rss_kib_before": 54272,
+   "rss_kib_peak": 81408,
+   "rss_kib_after": 81408,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "2.99"
+  },
+  {
+   "server": "kestrel",
+   "fault": "crash-100/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 422,
+    "p99_us": 1570,
+    "p999_us": 6190,
+    "max_us": 13907
+   },
+   "fault_client": {
+    "sent": 1100,
+    "answered_500": 1100,
+    "other_status": 0,
+    "no_answer": 0,
+    "connections_opened": 32,
+    "unsent": 0
+   },
+   "rss_kib_before": 54268,
+   "rss_kib_peak": 95484,
+   "rss_kib_after": 93168,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.07"
+  },
+  {
+   "server": "kestrel",
+   "fault": "crash-1000/s",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 388,
+    "p99_us": 1567,
+    "p999_us": 8216,
+    "max_us": 16083
+   },
+   "fault_client": {
+    "sent": 11000,
+    "answered_500": 11000,
+    "other_status": 0,
+    "no_answer": 0,
+    "connections_opened": 32,
+    "unsent": 0
+   },
+   "rss_kib_before": 54528,
+   "rss_kib_peak": 95104,
+   "rss_kib_after": 93076,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "2.99"
+  },
+  {
+   "server": "kestrel",
+   "fault": "spin-100ms",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 2061705,
+    "p99_us": 3664101,
+    "p999_us": 3736362,
+    "max_us": 3740406
+   },
+   "fault_client": {
+    "answered": 431,
+    "no_answer": 0,
+    "spin_p50_ms": 101,
+    "spin_max_ms": 232
+   },
+   "rss_kib_before": 54144,
+   "rss_kib_peak": 81564,
+   "rss_kib_after": 81564,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.03"
+  },
+  {
+   "server": "kestrel",
+   "fault": "spin-forever",
+   "healthy": {
+    "done": 100000,
+    "retried": 0,
+    "failed": 0,
+    "unfinished": 0,
+    "connections_opened": 64,
+    "rate": 10000,
+    "p50_us": 437,
+    "p99_us": 2468,
+    "p999_us": 18661,
+    "max_us": 31865
+   },
+   "fault_client": {
+    "started": 2,
+    "still_running": 2,
+    "ended_by_server": 0
+   },
+   "rss_kib_before": 54400,
+   "rss_kib_peak": 81792,
+   "rss_kib_after": 81684,
+   "processes_seen": 1,
+   "processes_at_start": 1,
+   "load_before": "3.37"
+  }
+ ]
+}

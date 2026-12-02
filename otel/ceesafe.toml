@@ -8,9 +8,9 @@ ceesafec = ">=0.95.41"
 
 [dependencies]
 httpserver = { path = ".." }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_transport" }   # the tests' mock connection
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_http" }
-web_http1 = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_http1" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_transport" }   # the tests' mock connection
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_http" }
+web_http1 = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_http1" }
 # The client that posts the spans to the collector.
-web_client = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "61209ba", dir = "packages/web_client" }
+web_client = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_client" }

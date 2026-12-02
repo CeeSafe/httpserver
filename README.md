@@ -524,9 +524,10 @@ The 2 ms slice then found a third fault: under a small slice the bound counted s
 and ceesafec 0.84.1 (ADR 0193) measures it.
 
 Against Rust's Hyper, Axum and Actix Web and ASP.NET Core 10 on Kestrel, on the same machine and harness
-([docs/rust-aspnet-benchmark.md](docs/rust-aspnet-benchmark.md), 2026-12-01): over HTTP/1.1 the Rust servers answer
-1.14 to 1.20 times httpserver's rate (level at 128 connections on `/small`, 1.8 to 2.4 times on `/stream`), over h2c
-1.38 to 1.46 times; Kestrel 0.72 and 0.75 times. They use 3 to 9 MiB where httpserver uses 17 to 45. Where httpserver
+([docs/rust-aspnet-benchmark.md](docs/rust-aspnet-benchmark.md)): with CeeSafe.Web's Web ADRs 0026 and 0027
+(2026-12-02), over HTTP/1.1 the Rust servers answer 1.02 to 1.07 times httpserver's rate (1.14 to 1.20 before them),
+over h2c 1.17 to 1.23 times (1.38 to 1.46); Kestrel 0.65 and 0.63 times. They use 3 to 9 MiB where httpserver uses 17
+to 46, and up to 95 MiB with 128 responses streaming at once. Where httpserver
 is ahead is a handler that computes: with four computing 100 ms each, its healthy p99 stays 1.6 ms where the Rust
 servers' is 10 s and Kestrel's 1.6 s, and two that never return left a freshly started Hyper or Axum answering nothing.
 A crash costs the Rust servers least: its connection, and no memory.
