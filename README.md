@@ -498,9 +498,11 @@ Measured on one 4-core Xeon D-2123IT (Linux), each server on the same two cores 
 first checked by CeeSafe.Web's `conform.py`; the full tables, the method and the raw results are in
 [docs/elixir-benchmark.md](docs/elixir-benchmark.md) (`tools/elixir_bench.py`):
 
-- **Rate:** 1.1 to 3.7 times Bandit's requests a second over HTTP/1.1, and 1.0 to 3.4 times over h2c (for example
-  `/json` at 128 connections: 154 504 against 41 868 over HTTP/1.1, 68 931 against 22 802 over h2c).
-- **Memory:** 15 to 45 MiB for four workers, against 160 to 190 MiB.
+- **Rate:** 1.3 to 3.7 times Bandit's requests a second over HTTP/1.1, and 1.3 to 4.1 times over h2c, 2.32 and 2.51
+  times over each protocol's 18 rows (for example `/json` at 128 connections: 156 980 against 42 005 over HTTP/1.1,
+  91 740 against 22 530 over h2c; CeeSafe.Web de8c8d0, 2026-12-03).
+- **Memory:** 17 to 97 MiB for four workers, against 156 to 186 MiB; the most is h2c `/stream` at 128 connections,
+  each streamed response gathering up to 256 KiB before it is sent (Web ADR 0026).
 - **Crashes beside 10 000 healthy requests a second:** neither server lets one touch another client's request. At
   1 000 crashes a second with per-request isolation, httpserver's healthy p99 and p99.9 are 1.7 and 6.5 ms against
   Bandit's 1.8 and 5.2. httpserver then replaced a worker every 100 crashes, and a draining worker still answers its idle
