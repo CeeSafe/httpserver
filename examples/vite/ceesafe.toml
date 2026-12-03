@@ -3,13 +3,13 @@ name = "vite_app"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.41"
+ceesafec = ">=0.95.48"
 polls = true                   # ADR 0190: `App.run`'s bound sees a request that computes without waiting
 
 [dependencies]
 httpserver = { path = "../.." }
 httpserver_vite = { path = "../../vite" }
 httpserver_static = { path = "../../static" }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_transport" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "de8c8d0", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "c19fd78", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "c19fd78", dir = "packages/web_transport" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "c19fd78", dir = "packages/web_http" }
