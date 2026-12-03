@@ -356,3 +356,23 @@ modes (Bandit 1 883), 132 to 205 reconnections a run.
 Two rows look worse and are not: HTTP/1.1 `/64k` on one connection (6 552, from 9 566) answered 8 644 to 9 830 in
 three repeats of that row alone; and `spin-100ms`'s p99 (median 3 294 µs per connection) is bimodal in every run so
 far, about 1.5 or 3.0 to 3.4 ms (0.95.38's three: 3 103, 1 453, 3 176), so the median of three falls either way.
+
+### Again, with CeeSafe.Web de8c8d0: Web ADRs 0026 and 0027 (2026-12-03)
+
+httpserver at 91a2b5f, the released ceesafec 0.95.41 and Bandit's build as before (raw:
+`bench/elixir/results/2026-12-03-rq-91a2/`); conformance clean, no request failed. CeeSafe.Web's Web ADR 0026 gathers
+a streamed response's large writes before sending them, and Web ADR 0027 makes a turn of the HTTP/2 loop one wait and
+a whole response one message.
+
+- **Rate against Bandit:** 2.32 times over HTTP/1.1 (2.08 the run before) and 2.51 over h2c (2.10), from 1.3 to 3.7
+  and 1.3 to 4.1 a row; httpserver itself 1.11 and 1.19 times the run before over the 18 rows of each.
+- **Where it moved:** HTTP/1.1 `/stream` 2 524, 5 768 and 4 685 a second at 1, 16 and 128 connections (1 192, 3 086 and
+  3 016; Bandit about 1 850); h2c `/small` at 16 and 128 connections 91 704 and 96 415 (68 986 and 74 742; Bandit about
+  23 000), `/4k`, `/json` and `/echo` 19 to 37 % more, `/64k` 23 to 24 % more at 16 and 128.
+- **Not moved:** h2c `/64k` on one connection (5 590). HTTP/1.1 `/echo` measured 11 to 19 % lower at 1 and 16
+  connections, but three repeats of those rows gave 11 913 to 13 814 and 103 465 to 108 816, the range earlier runs
+  had (its 4 KiB body is below the buffer, so neither ADR touches it).
+- **Memory:** 17 to 97 MiB (Bandit 156 to 186); the most is h2c `/stream` at 128 connections, each response gathering
+  up to 256 KiB (Web ADR 0026 §2.5).
+- **Faults:** as before. At 1 000 crashes a second the healthy p99 is 1.53 to 1.62 ms in the three isolation modes
+  (Bandit 1.68), no request failed; `spin-100ms` landed on its lower value this time (1.5 ms; one run of three 3.2 ms).
