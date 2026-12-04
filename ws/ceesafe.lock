@@ -3,20 +3,20 @@
 [[package]]
 name = "web_core"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "c19fd78d469bf2668fba1c67acc585bd8c9b4be5"
+commit = "38e7c0216fcad10137670529734c4c224deda236"
 dir = "packages/web_core"
 hash = "sha256:01a06ca8560ada6a27b47bf6b8c8b4f5cea58fd7216a126f272d6ce22a758eed"
 
 [[package]]
 name = "web_http"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "c19fd78d469bf2668fba1c67acc585bd8c9b4be5"
+commit = "38e7c0216fcad10137670529734c4c224deda236"
 dir = "packages/web_http"
 hash = "sha256:040a862b57b66632ef0185c9316728f5a1d658c035a42693ee0f6a431a1e0ffa"
 
 [[package]]
 name = "web_ws"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "c19fd78d469bf2668fba1c67acc585bd8c9b4be5"
+commit = "38e7c0216fcad10137670529734c4c224deda236"
 dir = "packages/web_ws"
 hash = "sha256:62961f96c007d3e26b3a4dfecaf8f8bc0c556b5f6913a7a42768d2aa0960646b"

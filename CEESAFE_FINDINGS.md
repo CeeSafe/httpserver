@@ -447,3 +447,27 @@ So `recycleCrashes` is 0 by default, workers are replaced on `recycleLeakedBytes
 an optional backstop (Linux, `/proc/self/status`; lib/std has no call for a process's resident memory), and each worker
 raises its soft limit on descriptors toward the hard limit (checked on Linux: 1 024 to 1 048 576). Still to come:
 ceesafec ADR 0291, passing a draining worker's idle connections to its replacement, once these are measured further.
+
+## What the h2c profile against Hyper asks of CeeSafe (2026-12-04)
+
+Profiled on the Xeon (the Elixir benchmark's machine) with the bench at CeeSafe.Web c19fd78 and the released ceesafec
+0.95.48, one worker on one CPU against Hyper on one Tokio thread, h2load on two others, 16 connections, h2c `/small`.
+The full record is CeeSafe.Web's Web ADR 0027 §7; CeeSafe.Web's own part (a stream's kit boxed, so a message is 104
+bytes, not 264) gained 10 % on every route. What is left in user space, 15.1 µs a request against Hyper's 5.4 before
+that change, is mostly CeeSafe's:
+
+- **The clock, 24 reads a request**: one on each isolated resume (`cee_slice_resume`, ADR 0193's `since`), the
+  timeouts' deadlines, and the executor's waits. With `CLOCK_MONOTONIC_COARSE` in its place (a bound, not a fix: its
+  resolution is the kernel's tick), 2.3 to 4 % more requests a second (44 401 to 44 872 against 45 889 to 46 252). One
+  read a turn of the executor, kept for the resumes it runs, would give most of that.
+- **The slice, 10 %**: with `CW_RUN_SLICE_MS=0` the rate is 10 % higher. A request is 16 isolated resumes and 29
+  stack switches (`cee_slice_switch`); each resume runs on a slice's stack, reads the clock and swaps the budget.
+- **Isolation, 16 %, and polls, 16 %**: `CW_ISOLATED=0`, or a build without polls; all three off, 19 %. Even then user
+  space is 12.2 µs a request against Hyper's 5.4.
+- **An async function's temporaries zeroed on every resume**: `run`'s resume zeroes locals of 112 to 600 bytes each
+  time (`rep stos`); block copies and zeroing were 7 % of user time after the kit was boxed.
+- **One task cancelled alone**: a stream's task races its handler against a `reset` channel (a race, its two children,
+  a cancel scope and a channel each request) because a `TaskSet` cannot cancel one child; `set.cancel(task)` would
+  remove all of it.
+- **A wait on several channels at once** (Web ADR 0027 §3 A): the serving loop's turn is still a race of the read and
+  the messages under a timeout, 2.8 of them a request.
