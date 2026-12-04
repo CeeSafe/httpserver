@@ -39,7 +39,7 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- `ceesafec` 0.95.48 or later ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
+- `ceesafec` 0.95.49 or later ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
   [guide](https://ceesafe.github.io/CeeSafe/)'s installation page) and a C compiler (`cc`);
 - for `auth/` only, OpenSSL's libcrypto; for `compress/` only, libzstd and libbrotli
   (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`). The core package needs no C library.
@@ -197,7 +197,7 @@ name = "myserver"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.48"
+ceesafec = ">=0.95.49"
 polls = true              # the bound on a request that computes without waiting (below)
 
 [dependencies]

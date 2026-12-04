@@ -4,7 +4,7 @@ version = "0.1.0"
 kind = "library"
 sources = ["src"]
 tests = ["tests"]
-ceesafec = ">=0.95.48"
+ceesafec = ">=0.95.49"
 
 [dependencies]
 httpserver = { path = ".." }
