@@ -471,3 +471,22 @@ that change, is mostly CeeSafe's:
   remove all of it.
 - **A wait on several channels at once** (Web ADR 0027 §3 A): the serving loop's turn is still a race of the read and
   the messages under a timeout, 2.8 of them a request.
+
+## After ADRs 0304 and 0306 (2026-12-05)
+
+Measured on the same Xeon with ceesafec 0.95.51 and CeeSafe.Web `38e7c02`, one worker on one CPU unless stated.
+
+- **The clock** is done: ADR 0304 (0.95.49) and ADR 0306 (0.95.51), h2c `/small` 46 655 to 48 480 a second, 36.9 clock
+  reads a request to 14.7. CeeSafe.Web's own reads (one a turn instead of one a frame and a write, tried on a local
+  branch) measured within noise: 48 613 against 48 609, and level on four workers. Not worth an ADR.
+- **glibc's heap trim** (CeeSafe ADR 0307, proposed): one 64 KiB block a response (the body copied to the connection)
+  is given back to the kernel and faulted in again, so h2c `/64k` swings from 12 124 to 21 808 a second from start
+  to start (up to 1.2 million faults a run). With `MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=4194304`
+  every run is 21 590 to 21 672 at 16 connections (Hyper 19 643 to 19 776), and HTTP/1.1 `/stream` gains 8 %. This
+  is most of what was handoff task 4 (`/64k` on few connections): on one connection, 9 420 to 10 429 against Hyper's
+  13 645 to 14 119, the rest being Hyper's four writes a response, which let the client parse while it sends.
+- **Gathering on a stream** (CeeSafe.Web's Web ADR 0029, proposed): 64 KiB, one grant, instead of 256 KiB: h2c
+  `/stream` at 128 connections 1 245 to 1 264 a second from about 1 050 (Hyper 1 383), peak 47 to 52 MiB from 72
+  to 78 (handoff task 5). HTTP/1.1 keeps 256 KiB.
+- **`spin-100ms`'s healthy p99** (handoff task 6) no longer alternates: 1.54 to 1.89 ms in nine runs, alone and in
+  the whole fault sequence, where 0.95.41 to 0.95.48 gave 1.5 or 3.1 to 3.6 ms from run to run.
