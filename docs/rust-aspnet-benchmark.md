@@ -196,3 +196,77 @@ every run; no request failed.
 - **Faults:** unchanged. httpserver's healthy p99 at 1 000 crashes a second 1.5 to 1.6 ms, Hyper, Axum and Actix Web's
   1.6 ms; with four handlers computing 100 ms, httpserver 1.5 to 3.6 ms (the two values that row has always taken), the
   Rust servers 9.3 to 10.1 s; two handlers that never return still left a fresh Hyper or Axum answering nothing.
+
+## On another machine, after the h2c and memory work (2026-12-05)
+
+The whole run again on a second machine, with everything that followed the 2026-12-02 run: CeeSafe.Web `87c0b58`
+(Web ADR 0027 §7, HTTP/2 messages kept small; Web ADR 0029, a stream gathers one 64 KiB grant at a time) and ceesafec
+0.95.52 (ADRs 0304 and 0306, the slice's stack and clock; ADR 0307, glibc's trim). Raw:
+`bench/rust/results/2026-12-05-hanan/`.
+
+The machine is an AMD Ryzen 5 PRO 3600 (6 cores, 12 threads), Debian 12, kernel 6.1. Its cores sit in two groups of
+three: the servers ran on CPUs 0, 1, 6, 7 (two cores of one group), the load on 3, 4, 9, 10 (two of the other), so the
+layout matches the Xeon's: four server CPUs on two cores. The machine also runs services of its own in containers,
+left running and free to use any CPU; they were near idle (load average 0.3 before the run). Versions as before
+(Rust 1.99.1, the same crates, .NET runtime 10.0.15, OTP 29 and Elixir 1.20.5, OTP built from source for Debian's
+glibc), except h2load: nghttp2 1.52.0, Debian's, where the Xeon has 1.59.0. Every server passed `conform.py` before
+every run; no request failed in any row.
+
+**The rates are not comparable with the Xeon's**, only the ratios within each run: a different CPU, kernel and h2load.
+
+| Rate against httpserver (geometric mean of 18 rows) | httpserver | Hyper | Axum | Actix Web | Kestrel | Bandit |
+|---|---:|---:|---:|---:|---:|---:|
+| HTTP/1.1, 2026-12-02 (Xeon) | 1.00 | 1.07 | 1.05 | 1.02 | 0.65 | 0.43 |
+| HTTP/1.1, 2026-12-05 (Ryzen) | 1.00 | 1.02 | 1.04 | 0.95 | 0.70 | 0.41 |
+| h2c, 2026-12-02 (Xeon) | 1.00 | 1.23 | 1.17 | 1.20 | 0.63 | 0.40 |
+| h2c, 2026-12-05 (Ryzen) | 1.00 | 0.96 | 0.91 | 0.93 | 0.61 | 0.34 |
+
+Split by kind of route (geometric means of 12 and 6 rows, Hyper, Axum, Actix Web):
+
+| | small responses (`/small`, `/4k`, `/json`, `/echo`) | large ones (`/64k`, `/stream`) |
+|---|---|---|
+| HTTP/1.1, Xeon 2026-12-02 | 1.04, 1.02, 1.04 | 1.12, 1.13, 1.00 |
+| HTTP/1.1, Ryzen 2026-12-05 | 0.94, 0.96, 0.93 | 1.20, 1.20, 1.00 |
+| h2c, Xeon 2026-12-02 | 1.30, 1.22, 1.18 | 1.10, 1.07, 1.24 |
+| h2c, Ryzen 2026-12-05 | 1.09, 1.02, 1.02 | 0.74, 0.73, 0.78 |
+
+h2c, responses a second:
+
+| Route | Conns | httpserver | Hyper | Axum | Actix Web | Kestrel | Bandit |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `/small` | 1 | 19 122 | 21 967 | 20 900 | 21 252 | 15 429 | 9 910 |
+| `/small` | 16 | 136 230 | 154 914 | 141 273 | 155 804 | 105 633 | 31 368 |
+| `/small` | 128 | 158 258 | 169 316 | 151 315 | 170 927 | 126 837 | 32 481 |
+| `/4k` | 16 | 122 755 | 146 000 | 131 945 | 105 889 | 63 082 | 31 775 |
+| `/64k` | 1 | 13 120 | 12 321 | 12 008 | 10 556 | 7 279 | 6 995 |
+| `/64k` | 16 | 59 946 | 48 691 | 46 912 | 45 575 | 33 242 | 27 091 |
+| `/64k` | 128 | 68 615 | 50 864 | 48 617 | 47 085 | 32 135 | 28 444 |
+| `/stream` | 1 | 1 560 | 659 | 656 | 1 094 | 955 | 666 |
+| `/stream` | 16 | 4 602 | 3 641 | 3 630 | 3 754 | 2 040 | 1 709 |
+| `/stream` | 128 | 4 136 | 3 689 | 3 669 | 3 761 | 2 172 | 1 722 |
+| `/json` | 128 | 151 360 | 163 967 | 151 276 | 170 974 | 125 311 | 30 453 |
+| `/echo` | 128 | 131 550 | 136 271 | 122 809 | 107 435 | 65 824 | 28 439 |
+
+HTTP/1.1 `/stream`, where the Rust servers still lead: 2 311, 5 370 and 5 237 a second at 1, 16 and 128 connections,
+against Hyper's 2 846, 8 292 and 8 370 (Actix Web 1 768, 6 437, 6 010).
+
+- **h2c: httpserver is level with the Rust servers on this machine**, from 17 to 23 % behind on the Xeon. On large
+  responses it is ahead: `/64k` at 16 and 128 connections 23 to 46 % above them, `/stream` 10 to 27 %, and `/64k` on
+  one connection, less than half their rate on the Xeon (Web ADR 0024's grant), now 6 to 24 % above. On small
+  responses at 16 and 128 connections Hyper still answers 4 to 22 % more, Actix Web from 18 % less to 17 % more,
+  Axum from 7 % less to 11 % more. At 128
+  connections on `/small` httpserver takes 23.4 µs of CPU a response, Hyper 21.4, Actix Web 21.5, Axum 24.4.
+- **HTTP/1.1: level**, the Rust servers 0.95 to 1.04 times httpserver's rate. httpserver is ahead on one connection
+  (`/small` 23 900 against 20 653 to 23 394) and level at 16 and 128; `/stream` is the one route where Hyper and Axum
+  stay well ahead (1.54 to 1.60 times at 16 and 128 connections).
+- **Which part is the machine:** this run cannot separate the week's changes from the change of machine. The
+  one-worker measurements on the Xeon (CEESAFE_FINDINGS.md, "After ADRs 0304 and 0306") give the changes alone:
+  about +20 % on h2c's small responses, `/64k` steady at Hyper's rate, `/stream` +20 %.
+- **Memory:** httpserver's four workers 17 to 67 MiB (67 on h2c `/stream` at 128 connections, 95 on the Xeon before
+  Web ADR 0029), the Rust servers 2 to 10, Kestrel 79 to 135, Bandit 162 to 189.
+- **Faults (median of three runs):** as on the Xeon. With four handlers computing 100 ms, httpserver's healthy p99
+  1.46 ms (both isolation modes, all three runs), Bandit 1.37, Kestrel 533 to 710 ms, Hyper, Axum and Actix Web 9.2 to
+  10.0 s. Two handlers that never return: Hyper answered nothing in all three runs, Axum in two of three, Actix Web
+  left 32 connections waiting; httpserver, Kestrel and Bandit answered everything. At 1 000 crashes a second
+  httpserver keeps a p99 of 1.45 ms but peaks at 202 MiB and its healthy clients opened 152 connections (88
+  reconnections; none retried a request), against Hyper's 7 MiB and 64 connections.

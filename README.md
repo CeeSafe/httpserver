@@ -532,7 +532,9 @@ over h2c 1.17 to 1.23 times (1.38 to 1.46); Kestrel 0.65 and 0.63 times. They us
 to 46, and up to 95 MiB with 128 responses streaming at once. Where httpserver
 is ahead is a handler that computes: with four computing 100 ms each, its healthy p99 stays 1.6 ms where the Rust
 servers' is 10 s and Kestrel's 1.6 s, and two that never return left a freshly started Hyper or Axum answering nothing.
-A crash costs the Rust servers least: its connection, and no memory.
+A crash costs the Rust servers least: its connection, and no memory. On a second machine (a Ryzen 5 3600, 2026-12-05),
+with CeeSafe.Web `87c0b58` and ceesafec 0.95.52, the Rust servers answer 0.95 to 1.04 times httpserver's rate over
+HTTP/1.1 and 0.91 to 0.96 times over h2c: still 2 to 9 % ahead on small h2c responses, 22 to 27 % behind on large ones.
 
 ## Measured
 
