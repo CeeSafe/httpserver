@@ -300,3 +300,30 @@ Measured on the Ryzen as before (one worker on CPU 0, or four on 0, 1, 6, 7; h2l
 So `/stream` goes from 0.82 times Hyper's rate to 1.12 on one CPU, and from 0.64 to 1.03 on four, with a quarter of
 the memory. h2c is unchanged: there `writeShared` is `write` (Web ADR 0030 §2.1), and a stream's pieces cross to the
 connection's task as owned vectors (Web ADR 0024).
+
+## The whole run again, after the `/stream` change (2026-12-06)
+
+The same machine and layout as on 2026-12-05, every server built as before, httpserver with CeeSafe.Web `0fc930a` and
+ceesafec 0.95.54 (its `/stream` writing shared pieces, Web ADR 0030). Every server passed `conform.py`; no request
+failed. Raw: `bench/rust/results/2026-12-06-hanan/`.
+
+| Rate against httpserver (geometric mean of 18 rows) | httpserver | Hyper | Axum | Actix Web | Kestrel | Bandit |
+|---|---:|---:|---:|---:|---:|---:|
+| HTTP/1.1, 2026-12-05 | 1.00 | 1.02 | 1.04 | 0.95 | 0.70 | 0.41 |
+| HTTP/1.1, 2026-12-06 | 1.00 | 1.00 | 1.00 | 0.94 | 0.67 | 0.39 |
+| h2c, 2026-12-05 | 1.00 | 0.96 | 0.91 | 0.93 | 0.61 | 0.34 |
+| h2c, 2026-12-06 | 1.00 | 0.95 | 0.90 | 0.90 | 0.61 | 0.33 |
+
+HTTP/1.1 `/stream`, responses a second (2026-12-05's httpserver in brackets):
+
+| Conns | httpserver | Hyper | Axum | Actix Web | Kestrel | Bandit |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | **3 327** (2 311) | 2 877 | 2 866 | 1 827 | 1 181 | 826 |
+| 16 | **8 316** (5 370) | 8 307 | 8 248 | 6 368 | 3 793 | 2 187 |
+| 128 | **8 639** (5 237) | 8 357 | 8 381 | 5 968 | 3 782 | 2 209 |
+
+Its peak there is 17 to 25 MiB, from 18 to 56. The other routes are within the run-to-run spread of the 2026-12-05
+run: the largest moves are HTTP/1.1 `/json` at one connection (23 916, from 27 773), `/small` and `/echo` at 16
+(164 201 and 130 949, from 178 264 and 141 817), which the change does not touch, and h2c `/64k` at 16 (65 698,
+from 59 946). The fault runs read as before: no request failed for httpserver; with handlers that never return, Hyper
+and Axum answered nothing.
