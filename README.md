@@ -386,6 +386,13 @@ one that drains beats, and writes the bus (`worker.ring()`), apart from it.
   (`reusePort`, Linux), which spreads connections evenly; then a worker replaced while it drains resets what waits
   in its own socket's queue when it closes it, unless `net.ipv4.tcp_migrate_req = 1` (Linux 5.14 and later) moves
   that to another socket of the port.
+- **Connections spread evenly over the workers** with `SupervisorOptions.balanceConnections` (off by default; the
+  benchmark server turns it on) and `app.balanceConnections(listener.gauge())` in each worker. With the one shared
+  socket, the worker that wakes first takes each connection: 16 connections opened at once were spread 1, 5, 7 and 3
+  over four workers, and the two serving more set the rate. Balanced, each worker counts its open connections in the
+  supervisor's shared pages, and one serving at least two more than another waits up to 2 ms for that one to accept
+  the next. On a Ryzen 5 3600, HTTP/1.1 `/small` at 16 connections answered 203 000 to 210 000 a second in every
+  run, against 170 000 to 200 000 as the connections happened to fall; 1 and 128 connections did not change.
 - **A worker replaced refuses no connection** (docs/elixir-gaps.md §4). One whose isolated tasks' crashes passed
   the bound (below) asks for a replacement (`tend`); the parent starts another in its place at once, and tells the
   old one to drain: at once with the shared socket, whose queue is then the others', or once the new one has beaten

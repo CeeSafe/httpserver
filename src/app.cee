@@ -50,6 +50,8 @@ public struct App<S: Send + Share> {
     private boundMs: u64?;
     /// How long a task of an isolated connection computes before it is paused and the others run (`slice`); 0: none.
     private sliceMs: u64;
+    /// Where its connections are counted, for the workers to spread them evenly (`balanceConnections`).
+    private gauge: ConnectionGauge;
 
     /// An application owning `state`, with no routes and no middleware; `limits` bound each connection's requests.
     public fn create(state: S, limits: Limits) -> Result<App<S>, RouteError> {
@@ -70,6 +72,7 @@ public struct App<S: Send + Share> {
             log: null,
             boundMs: null,
             sliceMs: defaultSliceMs(),
+            gauge: ConnectionGauge.none(),
         });
     }
 
@@ -414,6 +417,15 @@ public struct App<S: Send + Share> {
     /// The application's state.
     public fn state(borrow this) -> borrow S => borrow this.appState;
 
+    /// Counts this worker's connections down in `gauge` (`SharedListener.gauge`) as they end; the listener counts them
+    /// as it accepts them, with `SupervisorOptions.balanceConnections` on. Then workers accepting from the supervisor's
+    /// one socket spread connections evenly: a worker serving at least two more than another lets that one take the
+    /// next connection, waiting at most 2 ms. Without it, the worker that wakes first takes it, and a few connections
+    /// that stay open can crowd one worker while another idles.
+    public fn balanceConnections(borrow mut this, gauge: ConnectionGauge) {
+        this.gauge = gauge;
+    }
+
     /// The HTTP limits each connection's requests are held to.
     public fn limits(borrow this) -> borrow Limits => borrow this.httpLimits;
 
@@ -435,10 +447,12 @@ public struct App<S: Send + Share> {
     ) -> Result<ServerReport, NetError> {
         await applyLimits(this.sliceMs, this.boundMs);
         let httpLimits = this.httpLimits;
+        let gauge = this.gauge;
         let app = applicationOf(this)?;
         let boxed: Box<dyn ConnectionHandler + Send + Share> = match (Box.create(Serving {
             app: app,
             httpLimits: httpLimits,
+            gauge: gauge,
         })) {
             Ok(b) => b,
             Err(_) => { return Err(NetError.OutOfMemory); },
@@ -477,8 +491,9 @@ public struct App<S: Send + Share> {
     ) -> Result<ServerReport, NetError> {
         await applyLimits(0, this.boundMs);
         let httpLimits = this.httpLimits;
+        let gauge = this.gauge;
         let app = applicationOf(this)?;
-        let service = Serving { app: app, httpLimits: httpLimits };
+        let service = Serving { app: app, httpLimits: httpLimits, gauge: gauge };
         return await ConnectionServer.run(incoming, acceptor, service, limits, drain);
     }
 }
@@ -533,10 +548,25 @@ public fn applicationOf<S: Send + Share>(app: App<S>) -> Result<Arc<Box<dyn Appl
 struct Serving {
     app: Arc<Box<dyn Application + Send + Share>>;
     httpLimits: Limits;
+    /// Counts the connection while it is served (`App.balanceConnections`).
+    gauge: ConnectionGauge;
 }
 
 impl ConnectionHandler for Serving {
     async fn serve(
+        borrow this,
+        conn: borrow mut dyn Transport,
+        ctx: borrow ConnectionContext,
+    ) -> Result<void, NetError> {
+        let served = await this.serveOne(conn, ctx); // counted as the listener accepted it
+        this.gauge.closed();
+        return served;
+    }
+}
+
+impl Serving {
+    /// One connection: HTTP/2 or HTTP/1.1, as its first bytes say.
+    async fn serveOne(
         borrow this,
         conn: borrow mut dyn Transport,
         ctx: borrow ConnectionContext,

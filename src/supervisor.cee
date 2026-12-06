@@ -70,6 +70,11 @@ public struct SupervisorOptions {
     /// from `/proc/self/status` (Linux) at each beat of `tend`; elsewhere it is never passed. 0, the default, for no
     /// such bound.
     public recycleResidentBytes: u64;
+    /// Whether the workers accepting from the socket the supervisor binds (`listener`) spread connections evenly: each
+    /// counts the connections it accepts, and one serving at least two more than another lets that one take the next,
+    /// waiting at most 2 ms (`ConnectionGauge`). The program then gives each worker's application the listener's gauge
+    /// (`App.balanceConnections(listener.gauge())`), which counts them as they end. Off by default.
+    public balanceConnections: bool;
 
     /// `workers` workers, a 5 s watch, a 10 s grace, no memory limit, the log, and a worker replaced once its crashes
     /// have leaked 64 MiB.
@@ -82,6 +87,7 @@ public struct SupervisorOptions {
         recycleCrashes: 0,
         recycleLeakedBytes: 64 * 1048576,
         recycleResidentBytes: 0,
+        balanceConnections: false,
     };
 }
 
@@ -208,6 +214,12 @@ public interface WorkerMain {
 /// share the load.
 public struct SharedListener {
     private listener: AsyncTcpListener;
+    /// This worker's count of open connections beside the others' (`ConnectionGauge`); none in the parent.
+    private counts: ConnectionGauge;
+
+    /// The gauge its worker counts its connections in (`App.balanceConnections`), so that `next` leaves a connection
+    /// to a worker serving fewer.
+    public fn gauge(borrow this) -> ConnectionGauge => this.counts;
 
     /// The port it listens on.
     public fn port(borrow this) -> Result<u16, NetError> {
@@ -219,10 +231,21 @@ public struct SharedListener {
 }
 
 impl Incoming for SharedListener {
-    /// The next connection, with TCP_NODELAY on as web_transport's `Listener` sets it.
+    /// The next connection, with TCP_NODELAY on as web_transport's `Listener` sets it. A worker serving at least two
+    /// connections more than another live worker first waits up to `balanceWaitMs()` for that one to take it, so
+    /// connections that stay open spread evenly over the workers (`ConnectionGauge`); then it accepts anyway.
     async fn next(borrow this) -> Result<PlainStream, NetError> {
+        var waited: u64 = 0;
+        while (waited < balanceWaitMs() && this.counts.crowded()) {
+            match (await Timer.sleep(1)) {
+                Ok() => {}
+                Err(e) => { return Err(NetErrors.fromAsync(e)); }
+            }
+            waited += 1;
+        }
         match (await this.listener.accept()) {
             Ok(s) => {
+                this.counts.opened(); // now, not when its task starts: a worker may accept several before then
                 let t = TcpTransport.fromStream(s);
                 match (t.setNoDelay(true)) {
                     Ok() => {}
@@ -232,6 +255,58 @@ impl Incoming for SharedListener {
             }
             Err(e) => { return Err(NetErrors.fromAsync(e)); }
         }
+    }
+}
+
+/// How long, in milliseconds, a worker serving more connections than another waits for that one to accept the next
+/// connection before it accepts it itself: the most a connection waits because of the balance.
+fn balanceWaitMs() -> u64 => 2;
+
+/// A worker's count of its open connections, in the supervisor's shared pages beside every other worker's, so that the
+/// workers accepting from one socket spread connections evenly (`SharedListener.next`). Without it the worker that
+/// wakes first takes the next connection: 16 connections opened at once were spread 1, 5, 7 and 3 over four workers,
+/// and the two serving more set the rate. The listener counts a connection as it accepts it and `App.balanceConnections`
+/// counts it down as it ends (`SupervisorOptions.balanceConnections`). A connection that never reaches the application
+/// (a failed TLS handshake) or whose task traps is not counted down, so a worker counts it as open until it is
+/// replaced; the balance only ever delays an accept by `balanceWaitMs()`, so a wrong count costs no connection.
+public struct ConnectionGauge {
+    /// The pages of beats, states and counts; 0 for a gauge that counts nothing.
+    private pages: usize;
+    /// This worker's seat, and how many seats the workers have.
+    private seat: usize;
+    private seats: usize;
+
+    /// A gauge that counts nothing: a process without a supervisor.
+    public fn none() -> ConnectionGauge => ConnectionGauge { pages: 0, seat: 0, seats: 0 };
+
+    /// A connection accepted (`SharedListener.next`).
+    public fn opened(borrow this) {
+        if (this.pages != 0) {
+            countUp(this.pages, this.seat);
+        }
+    }
+
+    /// A connection ended.
+    public fn closed(borrow this) {
+        if (this.pages != 0) {
+            countDown(this.pages, this.seat);
+        }
+    }
+
+    /// Whether this worker serves at least two connections more than another worker that is running (it has beaten)
+    /// and not draining.
+    fn crowded(borrow this) -> bool {
+        if (this.pages == 0) {
+            return false;
+        }
+        let mine = countOf(this.pages, this.seat);
+        for (other in 0..this.seats) {
+            if (other != this.seat && beatOf(this.pages, other) != 0 && stateLoad(this.pages, other) != 2 &&
+                countOf(this.pages, other) + 2 <= mine) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 
@@ -293,7 +368,7 @@ public struct Supervisor {
             }
             null => {}
         }
-        supervisor.beats = supervisor.memory(maxWorkers() as usize * 32)?;
+        supervisor.beats = supervisor.memory(maxWorkers() as usize * 48)?; // beats, states and connection counts
         return Ok(supervisor);
     }
 
@@ -367,8 +442,13 @@ public struct Supervisor {
                     Some(InheritedKind.Listener) => {}
                     _ => { return Err(SupervisorError.NotHanded); }
                 }
+                let gauge = if (this.options.balanceConnections) ConnectionGauge {
+                    pages: this.beats,
+                    seat: seatOf((this.me ?? 0) as usize, this.generation),
+                    seats: this.options.workers as usize * 2,
+                } else ConnectionGauge.none();
                 match (this.given.listener(place)) {
-                    Ok(l) => { return Ok(SharedListener { listener: l }); }
+                    Ok(l) => { return Ok(SharedListener { listener: l, counts: gauge }); }
                     Err(_) => { return Err(SupervisorError.NotHanded); }
                 }
             }
@@ -386,7 +466,7 @@ public struct Supervisor {
                     Err(_) => { return Err(SupervisorError.CannotHand); }
                 }
                 this.shared = true;
-                return Ok(SharedListener { listener: listener });
+                return Ok(SharedListener { listener: listener, counts: ConnectionGauge.none() });
             }
         }
     }
@@ -490,6 +570,25 @@ fn seatOf(i: usize, generation: u32) -> usize => i * 2 + generation as usize;
 fn beatAt(beats: usize, seat: usize) -> usize => beats + seat * 8;
 fn stateAt(beats: usize, seat: usize) -> usize => beats + (maxWorkers() as usize * 2 + seat) * 8;
 
+/// The address of a seat's count of open connections (`ConnectionGauge`).
+fn countAt(beats: usize, seat: usize) -> usize => beats + (maxWorkers() as usize * 4 + seat) * 8;
+
+/// A seat's count of open connections.
+/// Safety: as beatOf; a count is only ever accessed atomically, by its worker and the others.
+fn countOf(beats: usize, seat: usize) -> u64 => unsafe { Ptr.toBorrow(countAt(beats, seat) as *mut AtomicU64).load() };
+
+/// Adds 1 to a seat's count.
+/// Safety: as countOf.
+fn countUp(beats: usize, seat: usize) {
+    let _ = unsafe { Ptr.toBorrow(countAt(beats, seat) as *mut AtomicU64) }.fetchAdd(1);
+}
+
+/// Takes 1 from a seat's count.
+/// Safety: as countOf.
+fn countDown(beats: usize, seat: usize) {
+    let _ = unsafe { Ptr.toBorrow(countAt(beats, seat) as *mut AtomicU64) }.fetchSub(1);
+}
+
 /// A seat's beat.
 /// Safety: the pages hold `maxWorkers()` places of two seats, mapped for the life of the process; the callers pass
 /// a seat of a place below the count of workers. A beat is an aligned word, only ever accessed atomically.
@@ -500,6 +599,7 @@ fn beatOf(beats: usize, seat: usize) -> u64 => unsafe { Ptr.toBorrow(beatAt(beat
 fn clearSeat(beats: usize, seat: usize) {
     unsafe { Ptr.toBorrow(beatAt(beats, seat) as *mut AtomicU64).store(0); }
     stateStore(beats, seat, 0);
+    unsafe { Ptr.toBorrow(countAt(beats, seat) as *mut AtomicU64).store(0); }
 }
 
 /// A seat's state: 1 when its worker asks to be replaced, 2 once it is told to drain.

@@ -1037,7 +1037,13 @@ fn wired(worker: Worker, words: SharedWords?, bus: Bus?) -> Parts? {
 }
 
 /// One process's server on `listener`; the status it exits with.
-fn serveOn(worker: Worker, listener: borrow dyn web_transport.Incoming, words: SharedWords?, bus: Bus?) -> i32 {
+fn serveOn(
+    worker: Worker,
+    listener: borrow dyn web_transport.Incoming,
+    gauge: ConnectionGauge,
+    words: SharedWords?,
+    bus: Bus?,
+) -> i32 {
     let made = wired(worker, words, bus);
     let parts = made ?? {
         Console.writeLine("bench: no memory");
@@ -1072,6 +1078,7 @@ fn serveOn(worker: Worker, listener: borrow dyn web_transport.Incoming, words: S
         Some(ms) => { app.bound(ms); }
         null => {}
     }
+    app.balanceConnections(gauge); // counts nothing unless the supervisor balances (CW_BALANCE)
     match (Async.run(serve(app, worker, listener, tended))) {
         Ok(report) => {
             // Tasks of this worker's that trapped and ended alone: connections, requests and streams.
@@ -1100,11 +1107,11 @@ struct Bench {
 impl WorkerMain for Bench {
     fn run(borrow this, worker: Worker) -> i32 {
         match (borrow this.listener) {
-            Some(l) => { return serveOn(worker, l, this.words, this.bus); }
+            Some(l) => { return serveOn(worker, l, l.gauge(), this.words, this.bus); }
             null => {}
         }
         match (listening(true)) {
-            Ok(mine) => { return serveOn(worker, mine, this.words, this.bus); }
+            Ok(mine) => { return serveOn(worker, mine, ConnectionGauge.none(), this.words, this.bus); }
             Err(e) => {
                 Console.writeLine(NetErrors.describe(e));
                 return 1;
@@ -1131,7 +1138,7 @@ fn main() {
     let procs = setting("CW_PROCS", 0);
     if (procs == 0) {
         match (listening(setting("CW_REUSEPORT", 0) == 1)) {
-            Ok(mine) => { Process.exit(serveOn(Worker.alone(), mine, null, null)); }
+            Ok(mine) => { Process.exit(serveOn(Worker.alone(), mine, ConnectionGauge.none(), null, null)); }
             Err(e) => {
                 Console.writeLine(NetErrors.describe(e));
                 Process.exit(1);
@@ -1144,6 +1151,9 @@ fn main() {
     options.memoryBytes = setting("CW_MEMORY_MB", 0) * 1048576;
     options.recycleCrashes = setting("CW_RECYCLE_CRASHES", 0);
     options.recycleResidentBytes = setting("CW_RECYCLE_RSS_MB", 0) * 1048576;
+    // The workers accepting from the supervisor's socket spread connections evenly (CW_BALANCE=0: the first to wake
+    // takes each one); `serveOn` gives the application the listener's gauge.
+    options.balanceConnections = setting("CW_BALANCE", 1) == 1;
     // This program runs again in each worker, which makes the same calls in the same order and is handed what the
     // parent made.
     var supervisor = match (Supervisor.create(options)) {
