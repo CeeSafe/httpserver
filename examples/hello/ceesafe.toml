@@ -3,11 +3,11 @@ name = "hello"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.52"
+ceesafec = ">=0.95.54"
 polls = true                   # ADR 0190: `App.run`'s bound sees a request that computes without waiting
 
 [dependencies]
 httpserver = { path = "../.." }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_transport" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_transport" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_http" }

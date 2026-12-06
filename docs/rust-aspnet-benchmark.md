@@ -270,3 +270,33 @@ against Hyper's 2 846, 8 292 and 8 370 (Actix Web 1 768, 6 437, 6 010).
   left 32 connections waiting; httpserver, Kestrel and Bandit answered everything. At 1 000 crashes a second
   httpserver keeps a p99 of 1.45 ms but peaks at 202 MiB and its healthy clients opened 152 connections (88
   reconnections; none retried a request), against Hyper's 7 MiB and 64 connections.
+
+## HTTP/1.1 `/stream` without the copy (2026-12-05)
+
+The run above left one large gap on the Ryzen: HTTP/1.1 `/stream` (1 MiB as 64 writes of one 16 KiB piece), where
+Hyper answered 8 292 a second at 16 connections against httpserver's 5 370. A profile of one worker found the kernel's
+time level with Hyper's (381 µs a response against 364) and 63 µs of httpserver's 78 µs of user time in `memcpy`:
+CeeSafe.Web copied each write into a 256 KiB vector to send it with the next ones (Web ADR 0026), where Hyper queues
+its `Bytes` and hands them to `writev` uncopied.
+
+Two changes take the copy out:
+
+- **ceesafec 0.95.54** (CeeSafe ADR 0314): lib/std's `IoList`, a vectored send of any number of parts (`IoParts` holds
+  eight), each step up to the system's `IOV_MAX`.
+- **CeeSafe.Web ADR 0030** (`0fc930a`): `Exchange.writeShared(Arc<Vector<u8>>)`. Over HTTP/1.1 the exchange keeps the reference
+  and sends up to `Limits.keptBytes` (1 MiB) of kept pieces, with whatever was written before them, in one send.
+  The bench's `/stream` now writes its piece with `writeShared(this.piece.clone())`, as Hyper's server writes `Bytes`.
+
+Measured on the Ryzen as before (one worker on CPU 0, or four on 0, 1, 6, 7; h2load on 3, 4 or 3, 4, 9, 10; 8 s after a
+1 s warm-up). The old bench and the new one were both built by ceesafec 0.95.54 and run interleaved:
+
+| HTTP/1.1 `/stream` | before | after | Hyper |
+|---|---|---|---:|
+| 1 CPU, 16 connections | 2 455, 2 432, 2 423 (457 to 463 µs of CPU a response) | **3 336, 3 330, 3 325** (336 to 337 µs) | 2 963 (379 µs) |
+| 1 CPU, 128 connections | 2 152, 2 277 | **3 336, 3 278** | 3 052 |
+| 4 CPUs, 16 connections | 5 445, 5 147 | **8 406, 8 614** | 8 237 |
+| peak resident size, 1 CPU, 128 connections | 39.4 MB | **10.8 MB** | |
+
+So `/stream` goes from 0.82 times Hyper's rate to 1.12 on one CPU, and from 0.64 to 1.03 on four, with a quarter of
+the memory. h2c is unchanged: there `writeShared` is `write` (Web ADR 0030 §2.1), and a stream's pieces cross to the
+connection's task as owned vectors (Web ADR 0024).

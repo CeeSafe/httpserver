@@ -4,14 +4,14 @@ version = "0.1.0"
 kind = "library"
 sources = ["src"]
 tests = ["tests"]
-ceesafec = ">=0.95.52"
+ceesafec = ">=0.95.54"
 
 [dependencies]
 httpserver = { path = ".." }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_transport" }   # the tests' mock connection
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_http" }
-web_http1 = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_http1" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_transport" }   # the tests' mock connection
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_http" }
+web_http1 = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_http1" }
 # HMAC-SHA-256 for HS256, base64url for the token's parts, JSON for its header and claims.
 sha256 = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "sha256" }
 encoding = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "encoding" }

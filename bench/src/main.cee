@@ -241,7 +241,8 @@ impl Handler<St> for Fixed {
 }
 
 struct Stream {
-    piece: Vector<u8>;
+    /// One 16 KiB piece, shared with every response (Web ADR 0030), as Hyper's server writes `Bytes`.
+    piece: Arc<Vector<u8>>;
 }
 
 impl Handler<St> for Stream {
@@ -253,7 +254,7 @@ impl Handler<St> for Stream {
     ) -> Result<void, HandlerError> {
         exchange.setStatus(Status.ok());
         for (i in 0..64) {
-            await exchange.write(this.piece.view())?;
+            await exchange.writeShared(this.piece.clone())?;
         }
         return Ok();
     }
@@ -699,6 +700,13 @@ fn stock<F: Middleware<St> + Send + Share>(
 fn corsForAll() -> Result<Cors, AllocError> => Ok(Cors.create(CorsOptions.any()?));
 
 /// `count` bytes of the alphabet.
+fn shared(v: Vector<u8>) -> Result<Arc<Vector<u8>>, RouteError> {
+    match (Arc.create(v)) {
+        Ok(a) => { return Ok(a); }
+        Err(_) => { return Err(RouteError.OutOfMemory); }
+    }
+}
+
 fn filled(count: usize) -> Result<Vector<u8>, RouteError> {
     var v = Vector<u8>.create();
     for (i in 0..count) {
@@ -803,7 +811,7 @@ fn application(worker: u32, wiring: Wiring) -> Result<App<St>, RouteError> {
     app.get("/small", handler(Box.create(Fixed { body: small }))?)?;
     app.get("/4k", handler(Box.create(Fixed { body: filled(4096)? }))?)?;
     app.get("/64k", handler(Box.create(Fixed { body: filled(65536)? }))?)?;
-    app.get("/stream", handler(Box.create(Stream { piece: filled(16384)? }))?)?;
+    app.get("/stream", handler(Box.create(Stream { piece: shared(filled(16384)?)? }))?)?;
     app.get("/json", handler(Box.create(JsonRoute {}))?)?;
     app.post("/echo", handler(Box.create(Echo {}))?)?;
     app.post("/stop", handler(Box.create(Stop {}))?)?;

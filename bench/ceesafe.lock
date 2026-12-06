@@ -22,41 +22,41 @@ hash = "sha256:c83d0d607d2f50248e5f8b27fc0974cababf8d37c240d3d57ac2117baf7f4617"
 [[package]]
 name = "web_core"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "87c0b582f4f098cc0aa42da7c8735bdbbb518d0b"
+commit = "0fc930aacd1231f3110d2c46d460a551a95e5c16"
 dir = "packages/web_core"
-hash = "sha256:01a06ca8560ada6a27b47bf6b8c8b4f5cea58fd7216a126f272d6ce22a758eed"
+hash = "sha256:ab385a247f9bb9bc981c642e71eb314f2809aaa9331ec053eecbf4b408c3e451"
 
 [[package]]
 name = "web_http"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "87c0b582f4f098cc0aa42da7c8735bdbbb518d0b"
+commit = "0fc930aacd1231f3110d2c46d460a551a95e5c16"
 dir = "packages/web_http"
-hash = "sha256:37ea40dd77517e98f9d041e2487730a38e31c24dfe6baf2340a7be8b61ea7977"
+hash = "sha256:779b02b078f694be99cc584e4dfbbf3aa760d5575532c7750320ea4f0dfe112e"
 
 [[package]]
 name = "web_http1"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "87c0b582f4f098cc0aa42da7c8735bdbbb518d0b"
+commit = "0fc930aacd1231f3110d2c46d460a551a95e5c16"
 dir = "packages/web_http1"
 hash = "sha256:5c989bcf8ae1f1e99bc54a4d12e77b1f641dfa8531f518d8454a70347966150f"
 
 [[package]]
 name = "web_http2"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "87c0b582f4f098cc0aa42da7c8735bdbbb518d0b"
+commit = "0fc930aacd1231f3110d2c46d460a551a95e5c16"
 dir = "packages/web_http2"
 hash = "sha256:c7d4854156c63b4dac3c7de6d5096b0abb8e12bec21d06cdc0c55b93babebe07"
 
 [[package]]
 name = "web_transport"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "87c0b582f4f098cc0aa42da7c8735bdbbb518d0b"
+commit = "0fc930aacd1231f3110d2c46d460a551a95e5c16"
 dir = "packages/web_transport"
-hash = "sha256:9e05ce472bda7f70b8741f53b7807291965d9475bdcd3b592b6418f77b0c81b7"
+hash = "sha256:57e84fb11a709f2da105b0f2fbcb6cc4e53d44e82ac92ba51d7c263df792b29a"
 
 [[package]]
 name = "web_ws"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "87c0b582f4f098cc0aa42da7c8735bdbbb518d0b"
+commit = "0fc930aacd1231f3110d2c46d460a551a95e5c16"
 dir = "packages/web_ws"
 hash = "sha256:62961f96c007d3e26b3a4dfecaf8f8bc0c556b5f6913a7a42768d2aa0960646b"

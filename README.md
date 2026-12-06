@@ -39,7 +39,7 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- `ceesafec` 0.95.52 or later ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
+- `ceesafec` 0.95.54 or later ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
   [guide](https://ceesafe.github.io/CeeSafe/)'s installation page) and a C compiler (`cc`);
 - for `auth/` only, OpenSSL's libcrypto; for `compress/` only, libzstd and libbrotli
   (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`). The core package needs no C library.
@@ -197,14 +197,14 @@ name = "myserver"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.52"
+ceesafec = ">=0.95.54"
 polls = true              # the bound on a request that computes without waiting (below)
 
 [dependencies]
 httpserver = { git = "https://github.com/CeeSafe/httpserver.git", rev = "<a commit of this repository>" }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_transport" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "87c0b58", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_transport" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "0fc930a", dir = "packages/web_http" }
 ```
 
 The other packages are directories of this repository: add `dir`, as in
@@ -535,6 +535,9 @@ servers' is 10 s and Kestrel's 1.6 s, and two that never return left a freshly s
 A crash costs the Rust servers least: its connection, and no memory. On a second machine (a Ryzen 5 3600, 2026-12-05),
 with CeeSafe.Web `87c0b58` and ceesafec 0.95.52, the Rust servers answer 0.95 to 1.04 times httpserver's rate over
 HTTP/1.1 and 0.91 to 0.96 times over h2c: still 2 to 9 % ahead on small h2c responses, 22 to 27 % behind on large ones.
+Since then a streamed HTTP/1.1 response can hand its buffers over uncopied (CeeSafe.Web `0fc930a`, Web ADR 0030, with
+ceesafec 0.95.54): `/stream` went from 0.82 times Hyper's rate to 1.12 on one CPU and from 0.64 to 1.03 on four, with
+a quarter of the memory.
 
 ## Measured
 
