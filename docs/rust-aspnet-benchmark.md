@@ -327,3 +327,46 @@ run: the largest moves are HTTP/1.1 `/json` at one connection (23 916, from 27 7
 (164 201 and 130 949, from 178 264 and 141 817), which the change does not touch, and h2c `/64k` at 16 (65 698,
 from 59 946). The fault runs read as before: no request failed for httpserver; with handlers that never return, Hyper
 and Axum answered nothing.
+
+## After an HTTP/2 stream costs less, and connections are balanced (2026-12-06, evening)
+
+The same machine, layout and script as the morning's run. httpserver is at `8c13264`: CeeSafe.Web `ceb684c` and
+ceesafec 0.95.59. Two changes since the morning:
+- **Web ADR 0031**: an h2c stream starts for less, and a reset cancels its task directly, with no race per stream.
+- **Connection balancing** (`a0d7c07`): a worker with at least two more connections than another waits up to 2 ms
+  before it accepts.
+
+The other servers are the same builds. Every server passed `conform.py`, and no request failed. Raw results are in
+`bench/rust/results/2026-12-06-hanan-ceb684c/`.
+
+| Rate against httpserver (geometric mean of 18 rows) | httpserver | Hyper | Axum | Actix Web | Kestrel | Bandit |
+|---|---:|---:|---:|---:|---:|---:|
+| HTTP/1.1, morning | 1.00 | 1.00 | 1.00 | 0.94 | 0.67 | 0.39 |
+| HTTP/1.1, evening | 1.00 | 0.95 | 0.96 | 0.91 | 0.66 | 0.37 |
+| h2c, morning | 1.00 | 0.95 | 0.90 | 0.90 | 0.61 | 0.33 |
+| h2c, evening | 1.00 | 0.93 | 0.89 | 0.89 | 0.59 | 0.32 |
+
+httpserver's own rate rose 2.8 % over HTTP/1.1 and 2.7 % over h2c (geometric means). The others' rates stayed within
+1 % of the morning's, except Hyper and Axum over HTTP/1.1, which fell 2.3 and 1.8 %, mostly in single-connection rows.
+So about half of the HTTP/1.1 ratios' move (1.00 to 0.95 for Hyper) is the Rust servers' run-to-run spread. Responses a second at 16 connections, where both changes show (the morning's in brackets):
+
+| Route | HTTP/1.1 httpserver | HTTP/1.1 Hyper | h2c httpserver | h2c Hyper |
+|---|---:|---:|---:|---:|
+| `/small` | **183 084** (164 201) | 181 237 | 143 665 (134 540) | 153 727 |
+| `/json` | 175 630 (167 747) | 180 407 | 134 733 (129 617) | 150 523 |
+| `/echo` | 146 421 (130 949) | 153 380 | 113 454 (104 448) | 128 322 |
+| `/4k` | 154 077 (163 877) | 174 805 | 133 982 (118 068) | 146 749 |
+
+The HTTP/1.1 gains at 16 connections are balancing's: Web ADR 0031 changes only h2c. Over h2c, small responses (`/small`, `/json`, `/echo`, `/4k`) gain 4 to 13 % at 16
+connections and 2 to 4 % at 128. `/64k` and `/stream` are unchanged. That fits the one-worker measurement of ADR 0031 (+3.1 %), with balancing
+adding to it.
+
+h2c's small responses are still behind the Rust servers: Hyper answers 1.07 to 1.13 times httpserver's rate at 16
+connections, from 1.15 to 1.25 in the morning. Its large and streamed responses are still ahead: `/64k` at 1.33 times
+Hyper's rate, `/stream` at 1.26. Single-connection rows moved by up to 26 % for httpserver (HTTP/1.1 `/small`: 22 785 to 28 625) and 18 % for Hyper
+(HTTP/1.1 `/echo`: 23 658 to 19 354). Read them as noise. Memory is unchanged: 17 to 43 MiB, and 67 MiB for h2c `/stream` at
+128 connections.
+
+The fault runs read as before. No request failed for httpserver in any of the three runs, and its healthy p99 stayed
+at 1.4 to 1.6 ms through crashes and handlers that spin. With handlers that never return, Hyper and Axum answered
+nothing.

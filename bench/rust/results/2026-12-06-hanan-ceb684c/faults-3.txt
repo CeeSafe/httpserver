@@ -1,0 +1,41 @@
+conform actix: 12 HTTP/1.1 requests on one connection, 6 h2c; 0 problems
+conform axum: 12 HTTP/1.1 requests on one connection, 6 h2c; 0 problems
+conform bandit: 12 HTTP/1.1 requests on one connection, 6 h2c; 0 problems
+conform httpserver: 12 HTTP/1.1 requests on one connection, 6 h2c; 0 problems
+conform hyper: 12 HTTP/1.1 requests on one connection, 6 h2c; 0 problems
+conform kestrel: 12 HTTP/1.1 requests on one connection, 6 h2c; 0 problems
+httpserver        baseline      p50 564 p99 1442 p99.9 1569 max 3440 us  done 100000 retried 0 failed 0 conns 64  rss 18->21->21 MiB  procs 5/5  {}
+httpserver        crash-100/s   p50 613 p99 1407 p99.9 1561 max 4494 us  done 100000 retried 0 failed 0 conns 64  rss 17->72->72 MiB  procs 5/5  {'sent': 1100, 'answered_500': 0, 'other_status': 0, 'no_answer': 1100, 'connections_opened': 1100, 'unsent': 0}
+httpserver        crash-1000/s  p50 620 p99 1402 p99.9 3250 max 9037 us  done 100000 retried 0 failed 0 conns 164  rss 19->236->142 MiB  procs 5/12  {'sent': 10999, 'answered_500': 0, 'other_status': 0, 'no_answer': 10999, 'connections_opened': 10999, 'unsent': 0}
+httpserver        spin-100ms    p50 526 p99 1484 p99.9 1804 max 3571 us  done 100000 retried 0 failed 0 conns 64  rss 17->21->21 MiB  procs 5/5  {'answered': 440, 'no_answer': 0, 'spin_p50_ms': 101, 'spin_max_ms': 104}
+httpserver        spin-forever  p50 522 p99 1472 p99.9 1763 max 5570 us  done 100000 retried 0 failed 0 conns 64  rss 17->21->21 MiB  procs 5/5  {'started': 2, 'still_running': 2, 'ended_by_server': 0}
+httpserver-req    baseline      p50 479 p99 1387 p99.9 1513 max 5072 us  done 100000 retried 0 failed 0 conns 64  rss 17->23->23 MiB  procs 5/5  {}
+httpserver-req    crash-100/s   p50 578 p99 1355 p99.9 1814 max 6684 us  done 100000 retried 0 failed 0 conns 64  rss 17->55->55 MiB  procs 5/5  {'sent': 1100, 'answered_500': 1100, 'other_status': 0, 'no_answer': 0, 'connections_opened': 32, 'unsent': 0}
+httpserver-req    crash-1000/s  p50 592 p99 1368 p99.9 1521 max 4697 us  done 100000 retried 0 failed 0 conns 114  rss 16->196->162 MiB  procs 5/8  {'sent': 11000, 'answered_500': 11000, 'other_status': 0, 'no_answer': 0, 'connections_opened': 63, 'unsent': 0}
+httpserver-req    spin-100ms    p50 522 p99 1456 p99.9 1975 max 7298 us  done 100000 retried 0 failed 0 conns 64  rss 16->23->23 MiB  procs 5/5  {'answered': 440, 'no_answer': 0, 'spin_p50_ms': 101, 'spin_max_ms': 103}
+httpserver-req    spin-forever  p50 498 p99 1445 p99.9 1690 max 3259 us  done 100000 retried 0 failed 0 conns 64  rss 17->23->23 MiB  procs 5/5  {'started': 2, 'still_running': 2, 'ended_by_server': 0}
+bandit            baseline      p50 432 p99 1374 p99.9 3187 max 34116 us  done 100000 retried 0 failed 0 conns 64  rss 169->171->164 MiB  procs 2/2  {}
+bandit            crash-100/s   p50 523 p99 1332 p99.9 4794 max 34581 us  done 100000 retried 0 failed 0 conns 64  rss 174->177->168 MiB  procs 2/2  {'sent': 1100, 'answered_500': 1100, 'other_status': 0, 'no_answer': 0, 'connections_opened': 1100, 'unsent': 0}
+bandit            crash-1000/s  p50 531 p99 1403 p99.9 2939 max 35188 us  done 100000 retried 0 failed 0 conns 64  rss 163->174->166 MiB  procs 2/2  {'sent': 11000, 'answered_500': 11000, 'other_status': 0, 'no_answer': 0, 'connections_opened': 11000, 'unsent': 0}
+bandit            spin-100ms    p50 322 p99 1378 p99.9 18913 max 29150 us  done 100000 retried 0 failed 0 conns 64  rss 168->168->158 MiB  procs 2/2  {'answered': 440, 'no_answer': 0, 'spin_p50_ms': 100, 'spin_max_ms': 107}
+bandit            spin-forever  p50 410 p99 1586 p99.9 4925 max 32000 us  done 100000 retried 0 failed 0 conns 64  rss 168->180->170 MiB  procs 2/2  {'started': 2, 'still_running': 2, 'ended_by_server': 0}
+hyper             baseline      p50 594 p99 1482 p99.9 1551 max 16407 us  done 100000 retried 0 failed 0 conns 64  rss 2->4->4 MiB  procs 1/1  {}
+hyper             crash-100/s   p50 615 p99 1416 p99.9 1531 max 34794 us  done 100000 retried 0 failed 0 conns 64  rss 4->6->6 MiB  procs 1/1  {'sent': 1100, 'answered_500': 0, 'other_status': 0, 'no_answer': 1100, 'connections_opened': 1100, 'unsent': 0}
+hyper             crash-1000/s  p50 608 p99 1467 p99.9 4332 max 17122 us  done 100000 retried 0 failed 0 conns 64  rss 4->7->7 MiB  procs 1/1  {'sent': 10999, 'answered_500': 0, 'other_status': 0, 'no_answer': 10999, 'connections_opened': 10999, 'unsent': 0}
+hyper             spin-100ms    p50 5716753 p99 9318212 p99.9 9387315 max 9397872 us  done 100000 retried 0 failed 0 conns 64  rss 2->4->4 MiB  procs 1/1  {'answered': 422, 'no_answer': 0, 'spin_p50_ms': 100, 'spin_max_ms': 201}
+hyper             spin-forever  p50 None p99 None p99.9 None max None us  done 0 retried 0 failed 0 conns 0  rss 2->2->2 MiB  procs 1/1  {'started': 2, 'still_running': 2, 'ended_by_server': 0}
+axum              baseline      p50 588 p99 1480 p99.9 1580 max 17391 us  done 100000 retried 0 failed 0 conns 64  rss 2->5->5 MiB  procs 1/1  {}
+axum              crash-100/s   p50 610 p99 1413 p99.9 1613 max 36756 us  done 100000 retried 0 failed 0 conns 64  rss 4->7->7 MiB  procs 1/1  {'sent': 1100, 'answered_500': 0, 'other_status': 0, 'no_answer': 1100, 'connections_opened': 1100, 'unsent': 0}
+axum              crash-1000/s  p50 620 p99 1408 p99.9 3968 max 33009 us  done 100000 retried 0 failed 0 conns 64  rss 2->5->5 MiB  procs 1/1  {'sent': 11000, 'answered_500': 0, 'other_status': 0, 'no_answer': 11000, 'connections_opened': 11000, 'unsent': 0}
+axum              spin-100ms    p50 5968785 p99 10012823 p99.9 10070625 max 10079252 us  done 100000 retried 0 failed 0 conns 64  rss 4->7->7 MiB  procs 1/1  {'answered': 399, 'no_answer': 0, 'spin_p50_ms': 100, 'spin_max_ms': 202}
+axum              spin-forever  p50 None p99 None p99.9 None max None us  done 0 retried 0 failed 0 conns 0  rss 4->4->4 MiB  procs 1/1  {'started': 2, 'still_running': 2, 'ended_by_server': 0}
+actix             baseline      p50 558 p99 1485 p99.9 1610 max 17359 us  done 100000 retried 0 failed 0 conns 64  rss 3->4->4 MiB  procs 1/1  {}
+actix             crash-100/s   p50 610 p99 1447 p99.9 1588 max 23554 us  done 100000 retried 0 failed 0 conns 64  rss 3->4->4 MiB  procs 1/1  {'sent': 1100, 'answered_500': 0, 'other_status': 0, 'no_answer': 1100, 'connections_opened': 1100, 'unsent': 0}
+actix             crash-1000/s  p50 623 p99 1398 p99.9 3808 max 26542 us  done 100000 retried 0 failed 0 conns 64  rss 3->4->4 MiB  procs 1/1  {'sent': 10999, 'answered_500': 0, 'other_status': 0, 'no_answer': 10999, 'connections_opened': 10999, 'unsent': 0}
+actix             spin-100ms    p50 5980838 p99 10035182 p99.9 10104593 max 10114831 us  done 100000 retried 0 failed 0 conns 64  rss 3->4->4 MiB  procs 1/1  {'answered': 440, 'no_answer': 0, 'spin_p50_ms': 100, 'spin_max_ms': 101}
+actix             spin-forever  p50 612 p99 1472 p99.9 1589 max 27603 us  done 99968 retried 0 failed 0 conns 32  rss 3->3->3 MiB  procs 1/1  {'started': 2, 'still_running': 2, 'ended_by_server': 0}
+kestrel           baseline      p50 475 p99 21028 p99.9 80519 max 87933 us  done 100000 retried 0 failed 0 conns 64  rss 54->84->84 MiB  procs 1/1  {}
+kestrel           crash-100/s   p50 535 p99 1456 p99.9 5502 max 35649 us  done 100000 retried 0 failed 0 conns 64  rss 56->87->87 MiB  procs 1/1  {'sent': 1100, 'answered_500': 1100, 'other_status': 0, 'no_answer': 0, 'connections_opened': 32, 'unsent': 0}
+kestrel           crash-1000/s  p50 589 p99 1489 p99.9 14068 max 40361 us  done 100000 retried 0 failed 0 conns 64  rss 54->85->85 MiB  procs 1/1  {'sent': 11000, 'answered_500': 11000, 'other_status': 0, 'no_answer': 0, 'connections_opened': 32, 'unsent': 0}
+kestrel           spin-100ms    p50 158272 p99 449701 p99.9 532387 max 547926 us  done 100000 retried 0 failed 0 conns 64  rss 54->83->83 MiB  procs 1/1  {'answered': 433, 'no_answer': 0, 'spin_p50_ms': 101, 'spin_max_ms': 175}
+kestrel           spin-forever  p50 590 p99 1701 p99.9 5037 max 13493 us  done 100000 retried 0 failed 0 conns 64  rss 56->84->84 MiB  procs 1/1  {'started': 2, 'still_running': 2, 'ended_by_server': 0}

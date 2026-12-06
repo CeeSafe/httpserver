@@ -545,6 +545,9 @@ HTTP/1.1 and 0.91 to 0.96 times over h2c: still 2 to 9 % ahead on small h2c resp
 Since then a streamed HTTP/1.1 response can hand its buffers over uncopied (CeeSafe.Web `0fc930a`, Web ADR 0030, with
 ceesafec 0.95.54): `/stream` went from 0.82 times Hyper's rate to 1.12 on one CPU and from 0.64 to 1.03 on four, with
 a quarter of the memory.
+On 2026-12-06, with CeeSafe.Web `ceb684c` (Web ADR 0031: an HTTP/2 stream costs less) and connection balancing,
+the Rust servers answer 0.91 to 0.96 times httpserver's rate over HTTP/1.1 and 0.89 to 0.93 times over h2c, Kestrel
+0.66 and 0.59 times.
 
 ## Measured
 
