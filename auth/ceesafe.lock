@@ -35,34 +35,34 @@ hash = "sha256:253e3f77a1cc0f1df446b32dfca671efc07a6e63de425209d7da0d64a0059b70"
 [[package]]
 name = "web_core"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "ceb684c43156480d4968c05d48668491a9be5252"
+commit = "63dbf262a6bf40f773b195371c62fbba88f7dd43"
 dir = "packages/web_core"
 hash = "sha256:ab385a247f9bb9bc981c642e71eb314f2809aaa9331ec053eecbf4b408c3e451"
 
 [[package]]
 name = "web_http"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "ceb684c43156480d4968c05d48668491a9be5252"
+commit = "63dbf262a6bf40f773b195371c62fbba88f7dd43"
 dir = "packages/web_http"
-hash = "sha256:779b02b078f694be99cc584e4dfbbf3aa760d5575532c7750320ea4f0dfe112e"
+hash = "sha256:78ed9ee06ffcebba4366ac7bf23c17da492bb561da99844dce002ac0756e6e2a"
 
 [[package]]
 name = "web_http1"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "ceb684c43156480d4968c05d48668491a9be5252"
+commit = "63dbf262a6bf40f773b195371c62fbba88f7dd43"
 dir = "packages/web_http1"
 hash = "sha256:5c989bcf8ae1f1e99bc54a4d12e77b1f641dfa8531f518d8454a70347966150f"
 
 [[package]]
 name = "web_http2"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "ceb684c43156480d4968c05d48668491a9be5252"
+commit = "63dbf262a6bf40f773b195371c62fbba88f7dd43"
 dir = "packages/web_http2"
-hash = "sha256:c70ba599aef71b6b427a77e76ec31bce239c85d917a666a3d838b98846b3ac3d"
+hash = "sha256:247ce19812eff5b632dcda2ff0458ea2b31dd42123ce1b5f9313f58caa5e9ba5"
 
 [[package]]
 name = "web_transport"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
-commit = "ceb684c43156480d4968c05d48668491a9be5252"
+commit = "63dbf262a6bf40f773b195371c62fbba88f7dd43"
 dir = "packages/web_transport"
 hash = "sha256:57e84fb11a709f2da105b0f2fbcb6cc4e53d44e82ac92ba51d7c263df792b29a"
