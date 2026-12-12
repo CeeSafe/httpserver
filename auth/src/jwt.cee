@@ -8,7 +8,7 @@ import sha256;
 import encoding;
 import json.Json;
 import json.JsonValue;
-import pkey;
+import ceetls_pkey;
 
 /// Why a token was refused, or a key not taken.
 public enum JwtError {
@@ -230,7 +230,7 @@ public struct JwtVerifier {
             } else if (algorithm == EDDSA) {
                 verdict = Signatures.verifyEd25519(k.material.view(), signed, signature);
             } else if (signature.length == 64) {
-                // A token carries ECDSA's r and s as 32 bytes each (RFC 7518 §3.4); OpenSSL takes them as DER.
+                // A token carries ECDSA's r and s as 32 bytes each (RFC 7518 §3.4); ceetls_pkey takes them as DER.
                 var body = Vector<u8>.create();
                 grown(derInteger(signature[0..32], mut body))?;
                 grown(derInteger(signature[32..64], mut body))?;
