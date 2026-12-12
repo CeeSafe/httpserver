@@ -16,5 +16,5 @@ web_http1 = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "63dbf26
 sha256 = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "sha256" }
 encoding = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "encoding" }
 # RSA, Ed25519 and ECDSA signatures, in CeeSafe (ceetls ADR 0007).
-ceetls_pkey = { git = "https://github.com/CeeSafe/ceetls.git", rev = "9e2f618fa09c81abb1f388b6cdbcbfbade88cd64", dir = "pkey" }
+ceetls_pkey = { git = "https://github.com/CeeSafe/ceetls.git", rev = "3e2ff5fc3421d853e921ebf58d9cc2b5401f87c5", dir = "pkey" }
 json = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "json" }
