@@ -39,10 +39,10 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- `ceesafec` 0.95.59 or later ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
-  [guide](https://ceesafe.github.io/CeeSafe/)'s installation page) and a C compiler (`cc`);
-- for `auth/` only, OpenSSL's libcrypto; for `compress/` only, libzstd and libbrotli
-  (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`). The core package needs no C library.
+- `ceesafec` 0.95.59 or later, 0.95.77 or later for `auth/` ([releases](https://github.com/CeeSafe/CeeSafe/releases),
+  or the [guide](https://ceesafe.github.io/CeeSafe/)'s installation page) and a C compiler (`cc`);
+- for `compress/` only, libzstd and libbrotli (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`).
+  The other packages need no C library.
 
 ```sh
 git clone https://github.com/CeeSafe/httpserver.git
@@ -219,7 +219,7 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
 | Directory | Package | What it is | C libraries |
 |---|---|---|---|
 | `.` | `httpserver` | The application, routes, groups, middleware, replies, cookies, forms and uploads, timeouts, budgets, the access log, the output cache, trace context, scheduled jobs, gzip, the supervisor, shared words and the bus | none |
-| `auth/` | `httpserver_auth` | JWT verification (HS256, RS256, EdDSA, ES256, JWKS), bearer authentication, claims, signed-cookie sessions, CSRF | OpenSSL's libcrypto |
+| `auth/` | `httpserver_auth` | JWT verification (HS256, RS256, EdDSA, ES256, JWKS), bearer authentication, claims, signed-cookie sessions, CSRF | none |
 | `static/` | `httpserver_static` | A handler that serves the files under a root, with validators, conditional requests and ranges, and a single-page application's fallback page | none |
 | `ws/` | `httpserver_ws` | A WebSocket hub: sessions, groups, broadcast, delivery across workers over the bus | none |
 | `compress/` | `httpserver_compress` | Zstandard and Brotli responses by what the request accepts | libzstd, libbrotli |
@@ -255,8 +255,8 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   checks HS256, RS256, EdDSA and ES256 tokens (`exp`, `nbf`, issuer, audience, leeway) against secrets, PEM public
   keys, or a JSON Web Key Set as an identity provider publishes it, by `kid`. A key is used for its own algorithm
   only, and `alg: none` is refused. `BearerAuth` answers 401 with `WWW-Authenticate` or leaves the token's `sub` and
-  claims for the handler; `RequireClaim` after it asks for a role or a scope, or answers 403. The package links
-  OpenSSL's libcrypto through pkey.
+  claims for the handler; `RequireClaim` after it asks for a role or a scope, or answers 403. The signatures are
+  checked by ceetls's `ceetls_pkey`, in CeeSafe: the package links no C library.
 - **Sessions and CSRF** (`auth/`): `Sessions` keeps a session's bytes in a cookie the server signed (HMAC-SHA-256),
   so nothing is stored, nothing is shared between workers, and there is no session id to fix; `Csrf` is the signed
   double-submit token: a cookie on the first visit, and 403 for a request that changes something without the same
@@ -704,5 +704,4 @@ The supervisor is POSIX only: it declares `setrlimit` from `sys/resource.h` for 
 
 httpserver, httpserver_auth, httpserver_static, httpserver_ws, httpserver_compress and httpserver_otel are licensed under the GNU
 General Public License, version 2 only ([COPYING](COPYING)), as CeeSafe and CeeSafe.Web are, with an exception that
-permits linking them with OpenSSL ([COPYING.OPENSSL](COPYING.OPENSSL)), which httpserver_auth does through `pkey`
-and a TLS server does through `web_tls`. httpserver_compress links libzstd (BSD or GPL v2) and libbrotli (MIT).
+permits linking them with OpenSSL ([COPYING.OPENSSL](COPYING.OPENSSL)), which a TLS server does through `web_tls`. httpserver_compress links libzstd (BSD or GPL v2) and libbrotli (MIT).

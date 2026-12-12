@@ -4,7 +4,7 @@ version = "0.1.0"
 kind = "library"
 sources = ["src"]
 tests = ["tests"]
-ceesafec = ">=0.95.59"
+ceesafec = ">=0.95.77"
 
 [dependencies]
 httpserver = { path = ".." }
@@ -15,6 +15,6 @@ web_http1 = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "63dbf26
 # HMAC-SHA-256 for HS256, base64url for the token's parts, JSON for its header and claims.
 sha256 = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "sha256" }
 encoding = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "encoding" }
-# RSA, Ed25519 and ECDSA signatures, through OpenSSL 3.
-pkey = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "pkey" }
+# RSA, Ed25519 and ECDSA signatures, in CeeSafe (ceetls ADR 0007).
+ceetls_pkey = { git = "https://github.com/CeeSafe/ceetls.git", rev = "9e2f618fa09c81abb1f388b6cdbcbfbade88cd64", dir = "pkey" }
 json = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "json" }

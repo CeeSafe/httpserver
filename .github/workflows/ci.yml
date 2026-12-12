@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  CEESAFE_VERSION: v0.95.59 # the release the packages were last tested with and are formatted by; their manifests ask for 0.95.59 or later
+  CEESAFE_VERSION: v0.95.82 # the release the packages were last tested with and are formatted by; their manifests ask for 0.95.59 or later (auth/, for ceetls: 0.95.77)
 
 jobs:
   test:
@@ -35,15 +35,15 @@ jobs:
       - name: Toolchain
         run: ceesafec --version
 
-      # auth/ links OpenSSL's libcrypto; compress/ and bench/ link libzstd and libbrotli.
+      # compress/ and bench/ link libzstd and libbrotli.
       - name: C libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libzstd-dev libbrotli-dev
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev libbrotli-dev
 
       - name: C libraries (macOS)
         if: runner.os == 'macOS'
         run: |
-          for f in openssl@3 zstd brotli; do
+          for f in zstd brotli; do
             brew list "$f" > /dev/null 2>&1 || brew install "$f"
           done
 

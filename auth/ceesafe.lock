@@ -1,6 +1,19 @@
 # Written by ceesafec fetch (spec/tooling.md §4.3). Commit it with ceesafe.toml.
 
 [[package]]
+name = "ceetls"
+source = "git+https://github.com/CeeSafe/ceetls.git"
+commit = "9e2f618fa09c81abb1f388b6cdbcbfbade88cd64"
+hash = "sha256:1521f5b434dbeac5a450edae57a5897c7df688cd64e1de8d56d6c1ee0fd77050"
+
+[[package]]
+name = "ceetls_pkey"
+source = "git+https://github.com/CeeSafe/ceetls.git"
+commit = "9e2f618fa09c81abb1f388b6cdbcbfbade88cd64"
+dir = "pkey"
+hash = "sha256:aa52a2f24812f907f59ca5856da99645d4402692a6fc777d8c1269d24dd8f8d2"
+
+[[package]]
 name = "encoding"
 source = "git+https://github.com/CeeSafe/CeeSafeLibs.git"
 commit = "ca0a13fec248bbe192f0b61b930c8b8259175eed"
@@ -17,13 +30,6 @@ source = "git+https://github.com/CeeSafe/CeeSafeLibs.git"
 commit = "ca0a13fec248bbe192f0b61b930c8b8259175eed"
 dir = "json"
 hash = "sha256:c83d0d607d2f50248e5f8b27fc0974cababf8d37c240d3d57ac2117baf7f4617"
-
-[[package]]
-name = "pkey"
-source = "git+https://github.com/CeeSafe/CeeSafeLibs.git"
-commit = "ca0a13fec248bbe192f0b61b930c8b8259175eed"
-dir = "pkey"
-hash = "sha256:2c20dffa8c0f3b72ab57219e3ce6870be5b27abeb64c3450de8c99e8c44cbc61"
 
 [[package]]
 name = "sha256"
