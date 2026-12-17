@@ -19,6 +19,12 @@ struct Group {
     budgetBytes: usize;
 }
 
+/// Names a middleware added with `App.useNamedIn`, so that a route can leave it out (`App.routeWithout`).
+public struct MiddlewareId {
+    /// Its index in the application's `hooks`.
+    private entry: u32;
+}
+
 /// What an application tells of each request it has answered: `App.logTo`.
 public interface AccessLog {
     /// One request. `scope` has its connection and what the filters left (`"trace"`, `"user"`). `status` is the
@@ -52,6 +58,11 @@ public struct App<S: Send + Share> {
     private sliceMs: u64;
     /// Where its connections are counted, for the workers to spread them evenly (`balanceConnections`).
     private gauge: ConnectionGauge;
+    /// For each route that leaves out middleware (`routeWithout`), by the route's index: 0 for none, else 1 + an index
+    /// into `skipSets`. Shorter than the routes when the last ones leave out none.
+    private skipOf: Vector<u32>;
+    /// The chain entries (indexes into `hooks`) each such route does not run.
+    private skipSets: Vector<Vector<u32>>;
 
     /// An application owning `state`, with no routes and no middleware; `limits` bound each connection's requests.
     public fn create(state: S, limits: Limits) -> Result<App<S>, RouteError> {
@@ -73,6 +84,8 @@ public struct App<S: Send + Share> {
             boundMs: null,
             sliceMs: defaultSliceMs(),
             gauge: ConnectionGauge.none(),
+            skipOf: Vector<u32>.create(),
+            skipSets: Vector<Vector<u32>>.create(),
         });
     }
 
@@ -88,6 +101,59 @@ public struct App<S: Send + Share> {
         }
         this.hooks.push(m).mapErr(outOfMemory)?;
         return this.chained(group, truncate<u32>(this.hooks.length - 1));
+    }
+
+    /// `useIn`, and a name for `m`, with which a route of `group` (or of a group under it) can leave it out
+    /// (`routeWithout`).
+    public fn useNamedIn(
+        borrow mut this,
+        group: u32,
+        m: Box<dyn Middleware<S> + Send + Share>,
+    ) -> Result<MiddlewareId, RouteError> {
+        this.useIn(group, m)?;
+        return Ok(MiddlewareId { entry: truncate<u32>(this.hooks.length - 1) });
+    }
+
+    /// `routeIn` for a route that does not run the middleware named in `without`. Each must be in `group`'s chain:
+    /// `NoSuchMiddleware` for one that is not, and for the application's own (group 0), which run for every request.
+    public fn routeWithout(
+        borrow mut this,
+        group: u32,
+        method: Method,
+        pattern: StringView,
+        without: Slice<MiddlewareId>,
+        handler: Box<dyn Handler<S> + Send + Share>,
+    ) -> Result<void, RouteError> {
+        if (group as usize >= this.groups.length) {
+            return Err(RouteError.NoSuchGroup);
+        }
+        var skipped = Vector<u32>.create();
+        for (id in without) {
+            if (group == 0 || !hasEntry(this.groups[group as usize].chain.view(), id.entry)) {
+                return Err(RouteError.NoSuchMiddleware);
+            }
+            skipped.push(id.entry).mapErr(outOfMemory)?;
+        }
+        this.routeIn(group, method, pattern, handler)?;
+        let route = this.routes.count() - 1;
+        if (skipped.length == 0) {
+            return Ok();
+        }
+        while (this.skipOf.length < route) {
+            this.skipOf.push(0).mapErr(outOfMemory)?;
+        }
+        this.skipSets.push(skipped).mapErr(outOfMemory)?;
+        this.skipOf.push(truncate<u32>(this.skipSets.length)).mapErr(outOfMemory)?;
+        return Ok();
+    }
+
+    /// Whether route `index` leaves out chain entry `entry`.
+    fn skips(borrow this, index: u32, entry: u32) -> bool {
+        if (index as usize >= this.skipOf.length) {
+            return false;
+        }
+        let set = this.skipOf[index as usize];
+        return set != 0 && hasEntry(this.skipSets[(set - 1) as usize].view(), entry);
     }
 
     /// Runs the application's middleware, then what `found` says: the route's group's middleware and its handler, or
@@ -132,6 +198,9 @@ public struct App<S: Send + Share> {
                     // a group's chain starts with nothing of the application's: those ran above
                     let chain = borrow this.groups[group as usize].chain;
                     for (i in 0..chain.length) {
+                        if (this.skips(index, chain[i])) {
+                            continue;
+                        }
                         match (await this.enter(chain[i], mut ctx, request, exchange)?) {
                             Flow.Continue => {}
                             Flow.Responded => { return Ok(Flow.Responded); }
@@ -496,6 +565,16 @@ public struct App<S: Send + Share> {
         let service = Serving { app: app, httpLimits: httpLimits, gauge: gauge };
         return await ConnectionServer.run(incoming, acceptor, service, limits, drain);
     }
+}
+
+/// Whether `entries` has `entry`.
+fn hasEntry(entries: Slice<u32>, entry: u32) -> bool {
+    for (e in entries) {
+        if (e == entry) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// The slice `App` sets when none is given (`App.slice`), in milliseconds. docs/elixir-benchmark.md, with ceesafec

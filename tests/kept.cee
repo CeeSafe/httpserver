@@ -1,0 +1,212 @@
+// Decision 0004: a body that a middleware reads is kept for the handler (`Body.load`, `ctx.body()`, `keepBody`), and
+// a route can leave out middleware of its group (`useNamedIn`, `routeWithout`). The expected responses are written
+// out by hand.
+import web_core;
+import web_http;
+
+/// Loads the body (at most `limit` bytes) and leaves its field `a` under `"seen"`.
+struct Loads {
+    limit: usize;
+}
+
+impl Middleware<St> for Loads {
+    async fn before(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<Flow, HandlerError> {
+        await Body.load(ctx, exchange, this.limit)?;
+        var a = Vector<u8>.create();
+        let found = match (ctx.body()) {
+            Some(b) => Form.value(b, "a", mut a),
+            null => false,
+        };
+        if (found && !ctx.put("seen", a.view())) {
+            return Err(HandlerError.Internal);
+        }
+        return Ok(Flow.Continue);
+    }
+
+    async fn after(borrow this, request: borrow Request, head: borrow mut ResponseHead) -> Result<void, HandlerError> =>
+        Ok();
+}
+
+/// Keeps `a=9&b=k` as the body, read or not.
+struct Keeps {}
+
+impl Middleware<St> for Keeps {
+    async fn before(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<Flow, HandlerError> {
+        var bytes = Vector<u8>.create();
+        if (bytes.extend("a=9&b=k".bytes()).isErr()) {
+            return Err(HandlerError.Internal);
+        }
+        ctx.keepBody(bytes);
+        return Ok(Flow.Continue);
+    }
+
+    async fn after(borrow this, request: borrow Request, head: borrow mut ResponseHead) -> Result<void, HandlerError> =>
+        Ok();
+}
+
+/// Loads the body and answers `<seen>,<a>,<b>`: what the middleware saw, and the body's fields.
+struct Fields {}
+
+impl Handler<St> for Fields {
+    async fn handle(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<void, HandlerError> {
+        await Body.load(ctx, exchange, 1024)?;
+        var out = Vector<u8>.create();
+        var field = Vector<u8>.create();
+        match (ctx.value("seen")) {
+            Some(v) => { grown(out.extend(v))?; }
+            null => {}
+        }
+        let body = ctx.body() ?? { return Err(HandlerError.Internal); };
+        grown(out.push(44))?;
+        if (Form.value(body, "a", mut field)) {
+            grown(out.extend(field.view()))?;
+        }
+        grown(out.push(44))?;
+        if (Form.value(body, "b", mut field)) {
+            grown(out.extend(field.view()))?;
+        }
+        return await exchange.send(Status.ok(), out.view());
+    }
+}
+
+fn grown(r: Result<void, AllocError>) -> Result<void, HandlerError> => r.mapErr((e) => HandlerError.Internal);
+
+fn boxed<M: Middleware<St> + Send + Share>(m: M) -> Result<Box<dyn Middleware<St> + Send + Share>, TestFailure> {
+    let b: Box<dyn Middleware<St> + Send + Share> = alloc(Box.create(m))?;
+    return Ok(b);
+}
+
+fn fields() -> Result<Box<dyn Handler<St> + Send + Share>, TestFailure> {
+    let h: Box<dyn Handler<St> + Send + Share> = alloc(Box.create(Fields {}))?;
+    return Ok(h);
+}
+
+@test
+async fn aBodyReadByMiddlewareIsKeptForTheHandler() -> Result<void, TestFailure> {
+    var a = routed(App<St>.create(state(), quiet()))?;
+    let forms = routed(a.group("/forms"))?;
+    routed(a.useIn(forms, boxed(Loads { limit: 16 })?))?;
+    routed(a.routeIn(forms, Method.Post, "/", fields()?))?;
+    let kept = routed(a.group("/kept"))?;
+    routed(a.useIn(kept, boxed(Keeps {})?))?;
+    routed(a.routeIn(kept, Method.Post, "/", fields()?))?;
+    routed(a.post("/alone", fields()?))?;
+    // The middleware read `a`, and the handler both fields, from one reading.
+    await body(
+        a,
+        "POST /forms HTTP/1.1\r\nhost: a\r\ncontent-length: 9\r\n\r\na=1&b=two",
+        "HTTP/1.1 200 OK\r\ncontent-length: 7\r\n\r\n1,1,two",
+    )?;
+    // Chunked, with no length declared.
+    await body(
+        a,
+        "POST /forms HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n4\r\na=1&\r\n5\r\nb=two\r\n0\r\n\r\n",
+        "HTTP/1.1 200 OK\r\ncontent-length: 7\r\n\r\n1,1,two",
+    )?;
+    // The handler alone reads it once.
+    await body(
+        a,
+        "POST /alone HTTP/1.1\r\nhost: a\r\ncontent-length: 7\r\n\r\na=5&b=x",
+        "HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\n,5,x",
+    )?;
+    // A body kept by a middleware is the handler's, and the exchange's is not read.
+    await body(
+        a,
+        "POST /kept HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n",
+        "HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\n,9,k",
+    )?;
+    // Past the limit: by its declared length, and as it arrives.
+    await body(
+        a,
+        "POST /forms HTTP/1.1\r\nhost: a\r\ncontent-length: 17\r\n\r\na=1&b=0123456789",
+        "HTTP/1.1 413 Content Too Large\r\ncontent-length: 0\r\n\r\n",
+    )?;
+    await body(
+        a,
+        "POST /forms HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n9\r\na=1&b=012\r\n8\r\n34567890\r\n0\r\n\r\n",
+        "HTTP/1.1 413 Content Too Large\r\ncontent-length: 0\r\n\r\n",
+    )?;
+    return Ok();
+}
+
+/// `NoSuchMiddleware`, or a failure.
+fn refused(r: Result<void, RouteError>) -> Result<void, TestFailure> {
+    return match (r) {
+        Err(RouteError.NoSuchMiddleware) => Ok(),
+        Err(_) => Err(TestFailure.create("another error")),
+        Ok() => Err(TestFailure.create("a route that leaves out what its group does not run")),
+    };
+}
+
+@test
+async fn aRouteLeavesOutMiddlewareOfItsGroup() -> Result<void, TestFailure> {
+    var a = routed(App<St>.create(state(), quiet()))?;
+    let m1 = routed(a.useNamedIn(0, mark(1)?))?;
+    let g = routed(a.group("/g"))?;
+    let m2 = routed(a.useNamedIn(g, mark(2)?))?;
+    let m3 = routed(a.useNamedIn(g, mark(3)?))?;
+    routed(a.useIn(g, mark(4)?))?;
+    let n = routed(a.groupIn(g, "/n"))?;
+    let m5 = routed(a.useNamedIn(n, mark(5)?))?;
+    let other = routed(a.group("/o"))?;
+    routed(a.routeIn(g, Method.Get, "/all", named(1)?))?;
+    let third = [m3];
+    routed(a.routeWithout(g, Method.Get, "/some", third[..], named(2)?))?;
+    let nested = [m2, m5];
+    routed(a.routeWithout(n, Method.Get, "/x", nested[..], named(3)?))?;
+    let none: Slice<MiddlewareId> = [];
+    routed(a.routeWithout(n, Method.Get, "/y", none, named(4)?))?;
+    // Every middleware of the group; the application's `after` only.
+    await body(
+        a,
+        "GET /g/all HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-b2: 1\r\nx-b3: 1\r\nx-b4: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    Check.equalU64(1234, a.state().befores.load())?;
+    a.state().befores.store(0);
+    await body(
+        a,
+        "GET /g/some HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-b2: 1\r\nx-b4: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh2",
+    )?;
+    Check.equalU64(124, a.state().befores.load())?;
+    // In a nested group: its parent's and its own.
+    a.state().befores.store(0);
+    await body(
+        a,
+        "GET /g/n/x HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-b3: 1\r\nx-b4: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh3",
+    )?;
+    Check.equalU64(134, a.state().befores.load())?;
+    a.state().befores.store(0);
+    await body(
+        a,
+        "GET /g/n/y HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-b2: 1\r\nx-b3: 1\r\nx-b4: 1\r\nx-b5: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh4",
+    )?;
+    Check.equalU64(12345, a.state().befores.load())?;
+    // The application's own, another group's, and a route of group 0.
+    let first = [m1];
+    refused(a.routeWithout(g, Method.Get, "/r1", first[..], named(5)?))?;
+    let inner = [m5];
+    refused(a.routeWithout(g, Method.Get, "/r2", inner[..], named(5)?))?;
+    let second = [m2];
+    refused(a.routeWithout(other, Method.Get, "/r3", second[..], named(5)?))?;
+    refused(a.routeWithout(0, Method.Get, "/r4", second[..], named(5)?))?;
+    return Ok();
+}

@@ -237,7 +237,8 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   Literal text wins over a parameter with a kind, that over a plain parameter, that over the rest of the path. Routes
   without a parameter are found in a hash table, the others in a tree over the path's segments. A path with routes
   but none for the method is 405 with `Allow`; OPTIONS is 204 with `Allow`; HEAD goes through GET.
-- **Groups.** A prefix and its middleware; groups nest.
+- **Groups.** A prefix and its middleware; groups nest. A middleware added with `useNamedIn` has a name, and
+  `routeWithout(group, method, pattern, [names], handler)` adds a route that leaves those out.
 - **Middleware.** `before` runs in the order added, for the application and then for the route's group, and may
   answer itself; the application's `after` runs in reverse order just before the head is sent.
 - **Stock middleware.** Each is written once for every application state (`impl<S: Send + Share> Middleware<S> for
@@ -248,6 +249,8 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   in a table of fixed size, 429 with `Retry-After`; `RateLimit.shared` counts in `SharedWords`, so the supervisor's
   workers enforce one limit together).
 - **What middleware leaves for the handler.** `ctx.put("user", …)` in a middleware, `ctx.value("user")` after it.
+  A body is read once: `Body.load(ctx, exchange, limit)` reads it into the context, where a middleware and the handler
+  both find it (`ctx.body()`), and `ctx.keepBody(bytes)` keeps one a middleware read its own way.
 - **Cookies.** `Cookies.get(request, name)` and `SetCookie` (path, domain, max age, `Secure`, `HttpOnly`,
   `SameSite`).
 - **Health.** `Health.answer`: 200, or 503 once the server drains.

@@ -119,3 +119,16 @@ public fn routeWithout(
    not change.
 3. **May a route leave out the application's own (group 0) middleware?** Recommended: no, as in Laravel; they run for
    unrouted requests too, and their `after` runs for every response.
+
+## 7. As built (2026-12-17)
+
+- `src/handler.cee`: `Body.load` (it reserves the declared length, then reads in 4 KiB pieces; 413 by the declared
+  length before reading, or once the bytes read pass `limit`), `Context.body` and `Context.keepBody`; the context owns
+  the bytes.
+- `src/app.cee`: `MiddlewareId`, `useNamedIn`, `routeWithout`, and `RouteError.NoSuchMiddleware` in
+  `src/route.cee`. The left-out entries are kept by route index (`skipOf`, `skipSets`), which a route added with
+  `route` or `routeIn` does not grow; `before` skips them in the group's chain.
+- `fallbackWithout` comes with decision 0001's fallbacks.
+- Tests in `tests/kept.cee`: `aBodyReadByMiddlewareIsKeptForTheHandler` (a form read by a middleware and the
+  handler, by length and chunked; a handler alone; a kept body; 413 both ways) and
+  `aRouteLeavesOutMiddlewareOfItsGroup` (one left out, two across a nested group, none, and the four refusals).

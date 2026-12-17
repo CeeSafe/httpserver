@@ -22,6 +22,9 @@ public enum RouteError {
     UnsupportedMethod,
     /// No such group.
     NoSuchGroup,
+    /// A middleware that the route's group does not run, or one of the application's own, named for a route to leave
+    /// out (`App.routeWithout`).
+    NoSuchMiddleware,
     /// Out of memory.
     OutOfMemory,
 }
