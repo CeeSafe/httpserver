@@ -1,9 +1,10 @@
 # httpserver ADR 0003 — Civil time and zones: take lib/std's, and a zone per job
 
-- **Status:** Proposed, 2026-12-17. Asked for by the port of Laravel for Rust to CeeSafe (its `CEESAFE_GAPS.md`,
-  section "httpserver": the civil-time helpers `Cron` uses are private; `Zone` has no named zones). Not
-  implemented. Depends on CeeSafe's ADR 0390 (civil dates and lib/std's `TimeZone`), proposed; named zones come from
-  CeeSafeLibs' ADR 0407 (`time` and `tzdata`), proposed.
+- **Status:** **Accepted** by the owner, 2026-12-17 ("Accept all seven", with httpserver's five and sqlite's two),
+  every question of §6 answered as recommended: (1) wait for CeeSafe's ADR 0390 and take lib/std's `TimeZone` and
+  lib/core's civil types (§2.1), §2.2 only if 0390 were declined; (2) a zone per job (`Scheduler.cronIn`); (3)
+  httpserver does not depend on a tz database. Proposed the same day. **Pending:** CeeSafe's ADR 0390, accepted the
+  same day, is being implemented; this waits for the compiler release that has `TimeZone`.
 - **Scope:** `src/schedule.cee` (`Zone`, `Cron`, `Scheduler`, the private `civil` and `offsetAt`).
 
 ## 1. Context

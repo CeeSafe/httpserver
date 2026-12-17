@@ -1,8 +1,9 @@
 # httpserver ADR 0005 — Tags from a Vite manifest, and the names `Router` and `Health`
 
-- **Status:** Proposed, 2026-12-17. Asked for by the port of Laravel for Rust to CeeSafe (its `CEESAFE_GAPS.md`,
-  section "httpserver": `httpserver_vite` has no helper for Laravel's manifest tags; `Router` and `Health` are also
-  Laravel's names). Not implemented; nothing is renamed.
+- **Status:** **Accepted** by the owner, 2026-12-17 ("Accept all seven", with httpserver's five and sqlite's two),
+  every question of §6 answered as recommended: (1) the port's `Vite` moves into `httpserver_vite` as `ViteAssets`,
+  asynchronous and with a cache for production; (2) the manifest is read with CeeSafeLibs' `json`; (3) `Router` and
+  `Health` are not renamed. Proposed the same day.
 - **Scope:** `vite/` (`httpserver_vite`, a new file); `src/route.cee` and `src/ratelimit.cee` only if question 3 is
   answered otherwise than recommended.
 

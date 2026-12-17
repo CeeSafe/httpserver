@@ -1,8 +1,9 @@
 # httpserver ADR 0004 — A body kept for the handler, and a route that leaves out a middleware
 
-- **Status:** Proposed, 2026-12-17. Asked for by the port of Laravel for Rust to CeeSafe (its `CEESAFE_GAPS.md`,
-  section "httpserver": a middleware cannot hand a body it read on to the handler; route groups have no per-route
-  middleware exclusion). Not implemented.
+- **Status:** **Accepted** by the owner, 2026-12-17 ("Accept all seven", with httpserver's five and sqlite's two),
+  every question of §6 answered as recommended: (1) the body is kept in the context (`Body.load`), the exchange is not
+  made rewindable; (2) names come from a new `useNamedIn`, `useIn` is unchanged; (3) a route cannot leave out the
+  application's own middleware. Proposed the same day.
 - **Scope:** `src/handler.cee` (`Context`, a new `Body`), `src/app.cee` (`App`, the middleware chain).
 
 ## 1. Context

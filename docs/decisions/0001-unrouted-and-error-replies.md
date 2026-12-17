@@ -1,8 +1,11 @@
 # httpserver ADR 0001 — Fallback routes, an error hook, and error replies that keep their fields
 
-- **Status:** Proposed, 2026-12-17. Asked for by the port of Laravel for Rust to CeeSafe (its `CEESAFE_GAPS.md`,
-  section "httpserver": no fallback route, no error hook, no hook for the 405 the router answers, an error reply that
-  starts from empty headers). Not implemented: §2.3 needs a CeeSafe.Web change first (§2.3.1).
+- **Status:** **Accepted** by the owner, 2026-12-17 ("Accept all seven", with httpserver's five and sqlite's two),
+  every question of §6 answered as recommended: (1) a fallback takes GET and HEAD only; (2) `restart` drops the
+  representation fields and `cache-control`/`expires`; (3) a timeout's 504 goes through the hook, under a second bound
+  of the same length; (4) one hook per application; (5) CeeSafe.Web is asked for `Exchange.restart`. Proposed the same
+  day. **Pending:** §2.3 (error replies that keep their fields, through `Exchange.restart`), until CeeSafe.Web's Web
+  ADR for it is accepted and released; §2.1, §2.2 and §2.4 are implemented without it (§7).
 - **Scope:** `src/app.cee` (`App`), `src/handler.cee` (a new interface), `static/src/files.cee` (`Files`),
   `vite/src/frontend.cee` (its reserved-prefix 404). CeeSafe.Web's `web_http` `Exchange` (one method, its own Web ADR).
 

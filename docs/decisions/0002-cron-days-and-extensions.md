@@ -1,8 +1,9 @@
 # httpserver ADR 0002 — Cron: the rule that joins the day fields, and `L`, `W` and `#`
 
-- **Status:** Proposed, 2026-12-17. Asked for by the port of Laravel for Rust to CeeSafe (its `CEESAFE_GAPS.md`,
-  section "httpserver": the day fields' union, no `L`, `W` or `#`, the `@` aliases, `Cron` cannot show its fields).
-  Not implemented. The test `whenACronExpressionIsNext` now pins today's rule (`0 12 */2 * mon`).
+- **Status:** **Accepted** by the owner, 2026-12-17 ("Accept all seven", with httpserver's five and sqlite's two),
+  every question of §6 answered as recommended: (1) Vixie's rule stays the default, with `DayRule.WholeField` as an
+  option; (2) `L`, `LW`, `nW`, `dL` and `d#k` in `parse` itself, each alone in its field; (3) no option to refuse the
+  `@` aliases; (4) no way to show a `Cron`'s fields again. Proposed the same day.
 - **Scope:** `src/schedule.cee` (`Cron`, `Scheduler.cron`). The civil-time part is ADR 0003.
 
 ## 1. Context
