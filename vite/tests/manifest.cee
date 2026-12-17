@@ -1,0 +1,164 @@
+// `ViteAssets` (decision 0005): the tags, the preamble, an asset's URL and the version, from a manifest and from a hot
+// file written in a temporary directory. The expected tags follow Laravel's `@vite`: stylesheets, then preloads, then
+// scripts, each once.
+
+/// Vite's manifest for two entries that share a chunk, a dynamic import, and a stylesheet entry.
+fn manifestText() -> StringView =>
+    "{\"resources/js/app.ts\":{\"file\":\"assets/app-1.js\",\"src\":\"resources/js/app.ts\",\"isEntry\":true,\"imports\":[\"_shared-2.js\"],\"dynamicImports\":[\"resources/js/lazy.ts\"],\"css\":[\"assets/app-3.css\"]},\"_shared-2.js\":{\"file\":\"assets/shared-2.js\",\"css\":[\"assets/shared-4.css\"]},\"resources/js/lazy.ts\":{\"file\":\"assets/lazy-5.js\",\"isDynamicEntry\":true},\"resources/js/admin.ts\":{\"file\":\"assets/admin-6.js\",\"isEntry\":true,\"imports\":[\"_shared-2.js\"],\"integrity\":\"sha384-abc\"},\"resources/css/print.css\":{\"file\":\"assets/print-7.css\",\"isEntry\":true}}";
+
+/// A temporary public directory with `build/` and `build/.vite/`.
+fn publicDir() -> Result<String, TestFailure> {
+    let dir = io(Directory.temporary(), "a temporary directory")?;
+    let build = joined(dir.view(), "build")?;
+    io(Directory.create(build.view()), "a directory")?;
+    let vite = joined(build.view(), ".vite")?;
+    io(Directory.create(vite.view()), "a directory")?;
+    return Ok(dir);
+}
+
+fn cleared(dir: StringView) {
+    for (n in ["hot", "manifest.json", "build/.vite/manifest.json", "build/manifest.json"]) {
+        match (joined(dir, n)) {
+            Ok(p) => { let _ = File.remove(p.view()); }
+            Err(_) => {}
+        }
+    }
+    for (n in ["build/.vite", "build"]) {
+        match (joined(dir, n)) {
+            Ok(p) => { let _ = Directory.remove(p.view()); }
+            Err(_) => {}
+        }
+    }
+    let _ = Directory.remove(dir);
+}
+
+/// Writes `text` to `<dir>/<name>`.
+async fn put(dir: StringView, name: StringView, text: StringView) -> Result<void, TestFailure> {
+    let path = joined(dir, name)?;
+    var file = match (await AsyncFiles.create(path.view())) {
+        Ok(f) => f,
+        Err(_) => { return Err(TestFailure.create("creating a file")); },
+    };
+    return match (await AsyncFiles.write(mut file, text.bytes())) {
+        Ok() => Ok(),
+        Err(_) => Err(TestFailure.create("writing a file")),
+    };
+}
+
+fn vited<T>(r: Result<T, ViteError>) -> Result<T, TestFailure> {
+    return match (r) {
+        Ok(v) => Ok(v),
+        Err(ViteError.BadManifest) => Err(TestFailure.create("a bad manifest")),
+        Err(_) => Err(TestFailure.create("a ViteError")),
+    };
+}
+
+async fn tagsOf(assets: borrow ViteAssets, entries: Slice<StringView>) -> Result<Vector<u8>, TestFailure> {
+    var out = Vector<u8>.create();
+    vited(await assets.tags(entries, mut out))?;
+    return Ok(out);
+}
+
+async fn manifestChecks(dir: StringView) -> Result<void, TestFailure> {
+    let assets = alloc(alloc(ViteAssets.inPublic(dir))?.nonce("n1"))?;
+    let entries = ["resources/js/app.ts", "resources/js/admin.ts", "resources/css/print.css"];
+    // No manifest yet: a comment, no version, no asset.
+    let none = await tagsOf(assets, entries[..])?;
+    Check.equalBytes("<!-- Vite manifest not found -->".bytes(), none.view())?;
+    var out = Vector<u8>.create();
+    Check.isTrue(!vited(await assets.version(mut out))?, "no version")?;
+    Check.isTrue(!vited(await assets.asset("resources/js/app.ts", mut out))?, "no asset")?;
+    Check.equalU64(0, out.length as u64)?;
+
+    // Where `laravel-vite-plugin` writes it.
+    await put(dir, "build/manifest.json", "{\"a.js\":{\"file\":\"assets/a-9.js\",\"isEntry\":true}}")?;
+    let plugin = ["a.js"];
+    let a = await tagsOf(assets, plugin[..])?;
+    Check.equalBytes("<script type=\"module\" src=\"/build/assets/a-9.js\" nonce=\"n1\"></script>".bytes(), a.view())?;
+    Check.isTrue(vited(await assets.version(mut out))?, "a version")?;
+    Check.equalBytes("ab8d4a3a3f316dbf".bytes(), out.view())?;
+
+    // Vite's own, which wins.
+    await put(dir, "build/.vite/manifest.json", manifestText())?;
+    let tags = await tagsOf(assets, entries[..])?;
+    let expected = """
+        <link rel="stylesheet" href="/build/assets/shared-4.css" nonce="n1">
+        <link rel="stylesheet" href="/build/assets/app-3.css" nonce="n1">
+        <link rel="stylesheet" href="/build/assets/print-7.css" nonce="n1">
+        <link rel="modulepreload" href="/build/assets/shared-2.js" nonce="n1">
+        <script type="module" src="/build/assets/app-1.js" nonce="n1"></script>
+        <script type="module" src="/build/assets/admin-6.js" integrity="sha384-abc" nonce="n1"></script>
+        """;
+    Check.equalBytes(expected.bytes(), tags.view())?;
+    out.clear();
+    Check.isTrue(vited(await assets.version(mut out))?, "a version")?;
+    Check.equalBytes("f55c9da23e593ece".bytes(), out.view())?;
+    out.clear();
+    Check.isTrue(vited(await assets.asset("resources/js/app.ts", mut out))?, "an asset")?;
+    Check.equalBytes("/build/assets/app-1.js".bytes(), out.view())?;
+    Check.isTrue(!vited(await assets.asset("resources/js/none.ts", mut out))?, "not in the manifest")?;
+    // React's preamble only under the dev server.
+    out.clear();
+    vited(await assets.reactRefresh(mut out))?;
+    Check.equalU64(0, out.length as u64)?;
+
+    // Another build directory, and attributes escaped.
+    let other = alloc(alloc(alloc(ViteAssets.inPublic(dir))?.buildDirectory("/"))?.nonce("a\"<b"))?;
+    let one = ["x.js"];
+    await put(dir, "manifest.json", "{\"x.js\":{\"file\":\"x&y.js\"}}")?;
+    let escaped = await tagsOf(other, one[..])?;
+    Check.equalBytes(
+        "<script type=\"module\" src=\"/x&amp;y.js\" nonce=\"a&quot;&lt;b\"></script>".bytes(),
+        escaped.view(),
+    )?;
+
+    // Kept by `preload`: a later build is not seen.
+    let fresh = alloc(ViteAssets.inPublic(dir))?;
+    let kept = vited(await fresh.preload())?;
+    await put(dir, "build/.vite/manifest.json", "{\"a.js\":{\"file\":\"assets/a-9.js\",\"isEntry\":true}}")?;
+    let still = await tagsOf(kept, entries[0..1])?;
+    Check.isTrue(find(still.view(), "app-1.js").isSome(), "the kept manifest")?;
+    out.clear();
+    Check.isTrue(vited(await kept.version(mut out))?, "a kept version")?;
+    Check.equalBytes("f55c9da23e593ece".bytes(), out.view())?;
+
+    // Not an object.
+    await put(dir, "build/.vite/manifest.json", "[1]")?;
+    match (await assets.tags(entries[..], mut out)) {
+        Err(ViteError.BadManifest) => {}
+        _ => { return Err(TestFailure.create("BadManifest")); }
+    }
+
+    // The dev server: its client and the entries from it, and React's preamble.
+    await put(dir, "hot", "http://localhost:5173/\n")?;
+    let dev = ["resources/js/app.ts", "resources/css/print.css"];
+    let hot = await tagsOf(assets, dev[..])?;
+    let fromServer = """
+        <script type="module" src="http://localhost:5173/@vite/client" nonce="n1"></script>
+        <script type="module" src="http://localhost:5173/resources/js/app.ts" nonce="n1"></script>
+        <link rel="stylesheet" href="http://localhost:5173/resources/css/print.css" nonce="n1">
+        """;
+    Check.equalBytes(fromServer.bytes(), hot.view())?;
+    out.clear();
+    Check.isTrue(vited(await assets.asset("resources/img/logo.png", mut out))?, "a dev asset")?;
+    Check.equalBytes("http://localhost:5173/resources/img/logo.png".bytes(), out.view())?;
+    out.clear();
+    vited(await assets.reactRefresh(mut out))?;
+    Check.isTrue(
+        find(
+            out.view(),
+            "<script type=\"module\" nonce=\"n1\">\nimport RefreshRuntime from 'http://localhost:5173/@react-refresh'",
+        )
+            .isSome(),
+        "the preamble",
+    )?;
+    return Ok();
+}
+
+@test
+fn viteAssetsFromAManifestAndTheDevServer() -> Result<void, TestFailure> {
+    let dir = publicDir()?;
+    let r = Async.run(manifestChecks(dir.view()));
+    cleared(dir.view());
+    return r;
+}

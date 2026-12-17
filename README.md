@@ -211,6 +211,9 @@ The other packages are directories of this repository: add `dir`, as in
 `httpserver_ws = { git = "https://github.com/CeeSafe/httpserver.git", rev = "…", dir = "ws" }`. Run `ceesafec fetch`
 once to resolve them and write `ceesafe.lock`, then `ceesafec build`.
 
+Beside a framework with types of the same names (a `Router`, a `Health`), import httpserver's names one by one
+(`import httpserver.App;`) or write them qualified (`httpserver.Router`) rather than `import httpserver;`.
+
 For TLS, give `app.run` `web_tls`'s acceptor in place of `PlainAcceptor {}` (HTTP/2 is then chosen by ALPN); for
 HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web's packages.
 
@@ -224,7 +227,7 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
 | `ws/` | `httpserver_ws` | A WebSocket hub: sessions, groups, broadcast, delivery across workers over the bus | none |
 | `compress/` | `httpserver_compress` | Zstandard and Brotli responses by what the request accepts | libzstd, libbrotli |
 | `otel/` | `httpserver_otel` | Traced requests as spans, exported to a collector as OTLP/JSON | none |
-| `vite/` | `httpserver_vite` | A Vite+ (Vite) frontend on the API's origin, so no CORS: `vp dev` behind a proxy with its HMR WebSocket in development, the built files when built | none |
+| `vite/` | `httpserver_vite` | A Vite+ (Vite) frontend on the API's origin, so no CORS: `vp dev` behind a proxy with its HMR WebSocket in development, the built files when built; and the manifest's tags for a server-rendered page (`ViteAssets`) | none |
 | `bench/` | `bench` | The benchmark server: a whole program | as `compress/` |
 | `examples/hello/` | `hello` | The quick start's program | none |
 | `examples/shop/` | `shop` | A route group behind an API-key middleware: [docs/from-elixir.md](docs/from-elixir.md)'s example | none |
@@ -345,6 +348,12 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   - Built (`vp build`): `frontend/dist`, through `httpserver_static`. `assets/`, whose names carry their content's
     hash, is cached for a year as immutable; the page, at `/` and for the frontend's own routes (`/about`), is never
     cached, since it names the current build's assets.
+- **Vite's tags for a server-rendered page** (`vite/`, `ViteAssets`): Laravel's `@vite(...)` for a page the server
+  writes itself. `ViteAssets.inPublic("public")` reads `laravel-vite-plugin`'s hot file and the build's manifest
+  (`build/.vite/manifest.json` or `build/manifest.json`, with CeeSafeLibs' `json`): `tags(entries, out)` writes the
+  stylesheets, the `modulepreload`s of imported chunks and the scripts, with `integrity` and a CSP `nonce`, or the dev
+  server's client and entries while it runs; `reactRefresh`, `asset` and `version` (a hash of the manifest, for
+  Inertia) beside it. Files are read with `AsyncFiles`; `preload()` keeps the manifest for production.
 - **WebSockets** (`ws/`): a `Hub` keeps the sessions of a process. A session joins (`hub.join(sender)`), enters
   groups (`membership.enter("room")`), and the hub sends to all (`broadcast`), to a group (`toGroup`) or to one
   session (`to`). A session that does not read is not waited for: what it missed is counted. Under the supervisor,
@@ -478,9 +487,9 @@ declares from C is `setrlimit`, for `memoryBytes`.
 Of CosmoApiServer, nothing that was planned. Spans go to a collector over plain HTTP only (TLS through an agent),
 and a span is named by its method, not its route's pattern. Not planned: reflection controllers and
 dependency injection (handlers are structs), Razor and Blazor, SignalR's wire protocol; gRPC and OpenAPI unless asked
-for. Of the front-end helpers, `httpserver_vite` has the dev server, the proxy and the built files; not CosmoApiServer's
-`ViteFrontendMiddleware`, which writes the page itself from the build's manifest with a CSP nonce and server-rendered
-HTML, since a Vite application's own `index.html` already names its assets.
+for. Of the front-end helpers, `httpserver_vite` has the dev server, the proxy, the built files and the manifest's
+tags (`ViteAssets`); not CosmoApiServer's `ViteFrontendMiddleware`, which writes the whole page itself, since a Vite
+application's own `index.html` already names its assets and a server-rendered page can call `ViteAssets.tags`.
 
 ## Compared with Elixir
 

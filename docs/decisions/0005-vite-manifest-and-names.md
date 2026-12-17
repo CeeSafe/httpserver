@@ -99,3 +99,19 @@ manifest (the port's tests have such cases).
    for production.
 2. **Read the manifest with CeeSafeLibs' `json`?** Recommended: yes.
 3. **Rename `Router` or `Health`?** Recommended: no; document importing httpserver's names one by one.
+
+## 7. As built (2026-12-17)
+
+- `vite/src/manifest.cee`: `ViteAssets` (`inPublic`, `buildDirectory`, `hotFile`, `nonce`, `tags`, `reactRefresh`,
+  `asset`, `version`) and `ViteError`; `httpserver_vite` depends on CeeSafeLibs' `json` at `ca0a13f`, the revision
+  `auth/` and `bench/` pin. Three departures from §2.1, each smaller than what it replaces:
+  - `cached(this, on: bool)` is `preload(this) -> Result<ViteAssets, ViteError>` (async): it reads the manifest
+    once, when the program starts, so a handler never shares a cache it would have to lock;
+  - `asset` answers `Result<bool, ViteError>`, false for a manifest without the entry (Laravel throws);
+  - `ViteError` has `Cancelled`, for a request's task cancelled while a file is read.
+- The README's "Using it in a program" says to import httpserver's names one by one beside a framework with its own
+  `Router` (§2.2).
+- Test in `vite/tests/manifest.cee`, `viteAssetsFromAManifestAndTheDevServer`: no manifest; the plugin's manifest;
+  Vite's own, which wins, with two entries sharing a chunk, a dynamic import (not preloaded), a stylesheet entry,
+  integrity and a nonce; the version (FNV-1a, worked out in Python); an asset; another build directory and escaped
+  attributes; `preload` not seeing a later build; `BadManifest`; the hot file's tags, asset and React preamble.

@@ -9,6 +9,7 @@ ceesafec = ">=0.95.59"
 [dependencies]
 httpserver = { path = ".." }
 httpserver_static = { path = "../static" }   # the built files, with the single-page fallback
+json = { git = "https://github.com/CeeSafe/CeeSafeLibs.git", rev = "ca0a13fec248bbe192f0b61b930c8b8259175eed", dir = "json" }   # the build manifest (ViteAssets)
 web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "63dbf26", dir = "packages/web_core" }
 web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "63dbf26", dir = "packages/web_transport" }   # the tests' mock connection
 web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "63dbf26", dir = "packages/web_http" }

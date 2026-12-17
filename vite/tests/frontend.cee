@@ -206,7 +206,10 @@ async fn developmentChecks() -> Result<void, TestFailure> {
     Check.isTrue(Frontend.mount(mut app, options, FrontendMode.Development).isOk(), "mounted")?;
     let page = await got(app, "/")?;
     starts(page, "HTTP/1.1 502 Bad Gateway\r\n", "the page goes to the dev server")?;
-    let post = await served(app, "POST /login HTTP/1.1\r\nhost: a\r\ncontent-length: 2\r\nconnection: close\r\n\r\nhi".bytes())?;
+    let post = await served(
+        app,
+        "POST /login HTTP/1.1\r\nhost: a\r\ncontent-length: 2\r\nconnection: close\r\n\r\nhi".bytes(),
+    )?;
     starts(post, "HTTP/1.1 502 Bad Gateway\r\n", "every method goes to the dev server")?;
     let api = await got(app, "/api/hello")?;
     has(api, "\r\n\r\nhi", "the application's route stays the application's")?;

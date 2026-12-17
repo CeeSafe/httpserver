@@ -9,6 +9,13 @@ name = "httpserver_static"
 source = "path+../static"
 
 [[package]]
+name = "json"
+source = "git+https://github.com/CeeSafe/CeeSafeLibs.git"
+commit = "ca0a13fec248bbe192f0b61b930c8b8259175eed"
+dir = "json"
+hash = "sha256:c83d0d607d2f50248e5f8b27fc0974cababf8d37c240d3d57ac2117baf7f4617"
+
+[[package]]
 name = "web_client"
 source = "git+https://github.com/CeeSafe/CeeSafe.Web.git"
 commit = "63dbf262a6bf40f773b195371c62fbba88f7dd43"
