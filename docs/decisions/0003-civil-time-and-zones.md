@@ -154,8 +154,12 @@ trips for years before 1970, 29 February, and the fold and gap rules.
   `offsetAt` is `@effects()`, checked for each `Z` where `cronIn` is called: `FixedZone`, `SystemZone`, `Zone` and a
   zone that computes from a table pass; one whose `offsetAt` blocks (reads a file) is refused at compile time,
   rather than stalling the event loop. A large zone shared by many jobs is passed as a small struct that holds an
-  `Arc` to it. (Were ADR 0390 to give `offsetAt` an `@effects()` or `@effects(alloc)` list, `Arc<dyn TimeZone>` would
-  work as §2.1 wrote it.) Each start of `Scheduler.service` shares the jobs' zones.
+  `Arc` to it. Each start of `Scheduler.service` shares the jobs' zones.
+- **The owner's decision on this departure (2026-12-17):** ADR 0390 stays as accepted, with no `@effects` list on
+  `TimeZone.offsetAt` (or `resolve`), and `cronIn` stays generic, `cronIn<Z: TimeZone + Send + Share>`. The
+  alternative, amending 0390 to declare them `@effects(alloc)` so that `Arc<dyn TimeZone>` would do, was declined: it
+  would have made `SystemZone` read the system's offset without blocking I/O and ADR 0407's tzdata zones load their
+  rules up front.
 - **The private civil code is gone**: `offsetAt(zone, t)`, `civil(local)` (Hinnant's days-to-civil), `isLeapYear`
   and `daysIn`. A private `civilAt(t, zone)` reads `OffsetDateTime.fromUnix(t, 0, zone.offsetAt(…))`'s `Date` and
   `TimeOfDay` (`Date.daysInMonth`, `weekday().daysFromSunday()`) into the fields `Cron` matches; null outside the

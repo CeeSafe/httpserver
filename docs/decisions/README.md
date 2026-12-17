@@ -9,7 +9,7 @@ its status line then says when and how.
 |---|---|---|
 | [0001](0001-unrouted-and-error-replies.md) | Fallback routes, an error hook for the replies httpserver makes itself, and error replies that keep the fields already set | Accepted 2026-12-17; implemented (CeeSafe.Web pinned to an unmerged branch commit, §7) |
 | [0002](0002-cron-days-and-extensions.md) | Cron: which rule joins the two day fields, and `L`, `W` and `#` | Accepted 2026-12-17 |
-| [0003](0003-civil-time-and-zones.md) | Civil time and zones from lib/std (named zones from a time zone database), a zone per job | Accepted 2026-12-17; implemented (§7), needs a compiler with CeeSafe ADR 0390, not yet released |
+| [0003](0003-civil-time-and-zones.md) | Civil time and zones from lib/std (named zones from a time zone database), a zone per job | Accepted 2026-12-17; implemented (§7), with a generic `Scheduler.cronIn` (the owner's decision, 2026-12-17); needs a compiler with CeeSafe ADR 0390, not yet released |
 | [0004](0004-kept-bodies-and-route-exclusions.md) | A body read by middleware kept for the handler, and a route that leaves out one of its group's middleware | Accepted 2026-12-17 |
 | [0005](0005-vite-manifest-and-names.md) | Laravel-style tags from a Vite manifest, and the names `Router` and `Health` | Accepted 2026-12-17 |
 
