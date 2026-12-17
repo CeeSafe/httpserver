@@ -30,11 +30,25 @@ fn offsetAt(zone: Zone, t: i64) -> i64 => match (zone) {
 
 /// The parts of a time that a cron expression reads.
 struct Civil {
+    year: i64;
     month: u32;
     day: u32;
     weekday: u32;
     hour: u32;
     minute: u32;
+    /// How many days the month has.
+    monthDays: u32;
+}
+
+/// Whether `year` is a leap year in the proleptic Gregorian calendar.
+fn isLeapYear(year: i64) -> bool => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+
+/// The number of days of `month` (1 to 12) in `year`.
+fn daysIn(year: i64, month: u32) -> u32 {
+    if (month == 2) {
+        return if (isLeapYear(year)) 29 else 28;
+    }
+    return if (month == 4 || month == 6 || month == 9 || month == 11) 30 else 31;
 }
 
 /// The civil time `local` seconds after 1970-01-01T00:00 (not negative), in the proleptic Gregorian calendar.
@@ -50,13 +64,33 @@ fn civil(local: i64) -> Civil {
     let marchMonth = (5 * dayOfYear + 2) / 153;
     let day = dayOfYear - (153 * marchMonth + 2) / 5 + 1;
     let month = if (marchMonth < 10) marchMonth + 3 else marchMonth - 9;
+    let year = yearOfEra + era * 400 + (if (month <= 2) 1 else 0);
     return Civil {
+        year: year,
         month: truncate<u32>(month),
         day: truncate<u32>(day),
         weekday: truncate<u32>((days + 4) % 7), // 1970-01-01 was a Thursday
         hour: truncate<u32>(second / 3600),
         minute: truncate<u32>(second % 3600 / 60),
+        monthDays: daysIn(year, truncate<u32>(month)),
     };
+}
+
+/// The weekday (Monday to Friday) nearest day `n` of `c`'s month, within the month (cron's `nW`); 0 if the month
+/// has no day `n`.
+fn nearestWeekday(n: u32, c: borrow Civil) -> u32 {
+    if (n > c.monthDays) {
+        return 0;
+    }
+    // The weekday of day n, from that of c's day.
+    let weekday = (c.weekday + 35 + n - c.day) % 7;
+    if (weekday == 6) {
+        return if (n == 1) 3 else n - 1; // a Saturday: the Friday before, or the Monday after the 1st
+    }
+    if (weekday == 0) {
+        return if (n + 1 <= c.monthDays) n + 1 else n - 2; // a Sunday: the Monday after, or the Friday before
+    }
+    return n;
 }
 
 /// The number `text` is: decimal digits, or with `names` the first three letters of a month (1 to 12) or of a day
@@ -156,8 +190,50 @@ fn cronField(text: Slice<u8>, min: u32, max: u32, names: StringView) -> u64? {
     }
 }
 
+/// Whether a day-of-the-month field is `L`, `LW` or `nW`: it ends with `L` or `W`.
+fn isDaySpecial(field: Slice<u8>) -> bool {
+    let last = field[field.length - 1] | 32;
+    return last == 108 || last == 119;
+}
+
+/// Whether a day-of-the-week field is `dL` or `d#k`: it has a `#`, or ends with `L` after a digit or a day's name.
+fn isWeekdaySpecial(field: Slice<u8>) -> bool {
+    for (b in field) {
+        if (b == 35) {
+            return true;
+        }
+    }
+    return field.length >= 2 && (field[field.length - 1] | 32) == 108;
+}
+
 /// Whether `set` has the bit `value`.
 fn allows(set: u64, value: u32) -> bool => (set >> (value as u64)) & 1u64 != 0;
+
+/// What makes the day of the month and the day of the week "both restricted", so that a day that fits either is due.
+public enum DayRule {
+    /// Neither field starts with `*` (Vixie cron, cronie): `*/2` is open. The default.
+    FirstCharacter,
+    /// Neither field is exactly `*` (dragonmantank/cron-expression, Laravel): `*/2` is restricted.
+    WholeField,
+}
+
+/// How `Cron.parseWith` reads an expression.
+public struct CronSyntax {
+    /// When the two day fields are joined by "either" rather than "both".
+    public days: DayRule;
+
+    /// `DayRule.FirstCharacter`: what `Cron.parse` reads.
+    public fn defaults() -> CronSyntax => CronSyntax { days: DayRule.FirstCharacter };
+}
+
+/// What the day of the month says besides its set: nothing, `L`, `LW`, or `nW`.
+fn noSpecial() -> u8 => 0;
+fn lastDay() -> u8 => 1;
+fn lastWeekday() -> u8 => 2;
+fn nearWeekday() -> u8 => 3;
+/// What the day of the week says besides its set: nothing, `dL`, or `d#k`.
+fn lastOfMonth() -> u8 => 1;
+fn nthOfMonth() -> u8 => 2;
 
 /// A cron expression: the minutes at which something is due.
 ///
@@ -165,8 +241,13 @@ fn allows(set: u64, value: u32) -> bool => (set >> (value as u64)) & 1u64 != 0;
 /// `jan` to `dec`), day of the week (0 to 7 or `sun` to `sat`; 0 and 7 are Sunday). A field is `*`, a value, a
 /// range `a-b`, any of them with a step (`*/15`, `10-40/5`, `5/20`), or a list of those with commas. As in cron,
 /// when the day of the month and the day of the week are both given (neither starts with `*`), a day that fits
-/// either is due. `@hourly`, `@daily` (`@midnight`), `@weekly`, `@monthly` and `@yearly` (`@annually`) are also
-/// read.
+/// either is due; `parseWith` and `DayRule.WholeField` take "given" as "not exactly `*`". `@hourly`, `@daily`
+/// (`@midnight`), `@weekly`, `@monthly` and `@yearly` (`@annually`) are also read.
+///
+/// Each alone in its field: the day of the month may be `L` (the month's last day), `LW` (its last weekday, Monday
+/// to Friday) or `nW` (the weekday nearest day `n`, within the month: a Saturday's is the Friday before, or the
+/// Monday after the 1st; a Sunday's the Monday after, or the Friday before at the month's end), and the day of the
+/// week `dL` (`5L`, `friL`: the month's last Friday) or `d#k` (`mon#2`: its second Monday; `k` 1 to 5).
 public struct Cron {
     private minutes: u64;
     private hours: u64;
@@ -175,30 +256,45 @@ public struct Cron {
     private weekdays: u64;
     /// Whether the day of the month, or the day of the week, was left open: then both must fit.
     private openDay: bool;
+    /// `L`, `LW` or `nW` in the day of the month, with `n`.
+    private daySpecial: u8;
+    private dayArg: u32;
+    /// `dL` or `d#k` in the day of the week, with `d` and `k`.
+    private weekdaySpecial: u8;
+    private weekdayArg: u32;
+    private weekdayNth: u32;
 
     /// The expression `text` is, or null if it is not one.
-    public fn parse(text: StringView) -> Cron? {
+    public fn parse(text: StringView) -> Cron? => Cron.parseWith(text, CronSyntax.defaults());
+
+    /// The expression `text` is, read with `syntax`'s rules, or null if it is not one.
+    public fn parseWith(text: StringView, syntax: CronSyntax) -> Cron? {
         let all = text.bytes().trim();
         if (all.length > 0 && all[0] == 64) {
             if (all == "@hourly".bytes()) {
-                return Cron.parse("0 * * * *");
+                return Cron.parseWith("0 * * * *", syntax);
             }
             if ((all == "@daily".bytes()) || (all == "@midnight".bytes())) {
-                return Cron.parse("0 0 * * *");
+                return Cron.parseWith("0 0 * * *", syntax);
             }
             if (all == "@weekly".bytes()) {
-                return Cron.parse("0 0 * * 0");
+                return Cron.parseWith("0 0 * * 0", syntax);
             }
             if (all == "@monthly".bytes()) {
-                return Cron.parse("0 0 1 * *");
+                return Cron.parseWith("0 0 1 * *", syntax);
             }
             if ((all == "@yearly".bytes()) || (all == "@annually".bytes())) {
-                return Cron.parse("0 0 1 1 *");
+                return Cron.parseWith("0 0 1 1 *", syntax);
             }
             return null;
         }
         var sets = [0u64; 5];
         var open = [false; 5];
+        var daySpecial = noSpecial();
+        var dayArg: u32 = 0;
+        var weekdaySpecial = noSpecial();
+        var weekdayArg: u32 = 0;
+        var weekdayNth: u32 = 0;
         var at: usize = 0;
         for (n in 0..5usize) {
             while (at < all.length && (all[at] == 32 || all[at] == 9)) {
@@ -209,15 +305,62 @@ public struct Cron {
                 end += 1;
             }
             let field = all[at..end];
-            let set = match (n) {
-                0 => cronField(field, 0, 59, ""),
-                1 => cronField(field, 0, 23, ""),
-                2 => cronField(field, 1, 31, ""),
-                3 => cronField(field, 1, 12, "janfebmaraprmayjunjulaugsepoctnovdec"),
-                _ => cronField(field, 0, 7, "sunmontuewedthufrisat"),
-            };
-            sets[n] = set ?? { return null; };
-            open[n] = field[0] == 42;
+            if (field.length == 0) {
+                return null;
+            }
+            if (n == 2 && isDaySpecial(field)) {
+                let last = field[field.length - 1] | 32;
+                if (field.length == 1 && last == 108) {
+                    daySpecial = lastDay();
+                } else if ((field[0] | 32) == 108 && field.length == 2) {
+                    daySpecial = lastWeekday(); // LW
+                } else if (last == 119) {
+                    dayArg = cronValue(field[0..field.length - 1], "") ?? { return null; };
+                    if (dayArg < 1 || dayArg > 31) {
+                        return null;
+                    }
+                    daySpecial = nearWeekday();
+                } else {
+                    return null;
+                }
+            } else if (n == 4 && isWeekdaySpecial(field)) {
+                let names = "sunmontuewedthufrisat";
+                var hash = field.length;
+                for (i in 0..field.length) {
+                    if (field[i] == 35) {
+                        hash = i;
+                        break;
+                    }
+                }
+                if (hash < field.length) {
+                    weekdayArg = cronValue(field[0..hash], names) ?? { return null; };
+                    weekdayNth = cronValue(field[hash + 1..], "") ?? { return null; };
+                    if (weekdayNth < 1 || weekdayNth > 5) {
+                        return null;
+                    }
+                    weekdaySpecial = nthOfMonth();
+                } else {
+                    weekdayArg = cronValue(field[0..field.length - 1], names) ?? { return null; };
+                    weekdaySpecial = lastOfMonth();
+                }
+                if (weekdayArg > 7) {
+                    return null;
+                }
+                weekdayArg = weekdayArg % 7; // Sunday is 0, and 7
+            } else {
+                let set = match (n) {
+                    0 => cronField(field, 0, 59, ""),
+                    1 => cronField(field, 0, 23, ""),
+                    2 => cronField(field, 1, 31, ""),
+                    3 => cronField(field, 1, 12, "janfebmaraprmayjunjulaugsepoctnovdec"),
+                    _ => cronField(field, 0, 7, "sunmontuewedthufrisat"),
+                };
+                sets[n] = set ?? { return null; };
+                open[n] = match (syntax.days) {
+                    DayRule.FirstCharacter => field[0] == 42,
+                    DayRule.WholeField => field == "*".bytes(),
+                };
+            }
             at = end;
         }
         if (at != all.length) {
@@ -234,19 +377,66 @@ public struct Cron {
             months: sets[3],
             weekdays: sets[4],
             openDay: open[2] || open[4],
+            daySpecial: daySpecial,
+            dayArg: dayArg,
+            weekdaySpecial: weekdaySpecial,
+            weekdayArg: weekdayArg,
+            weekdayNth: weekdayNth,
         });
     }
 
     /// An expression that is never due.
-    fn never() -> Cron => Cron { minutes: 0, hours: 0, days: 0, months: 0, weekdays: 0, openDay: true };
+    fn never() -> Cron => Cron {
+        minutes: 0,
+        hours: 0,
+        days: 0,
+        months: 0,
+        weekdays: 0,
+        openDay: true,
+        daySpecial: noSpecial(),
+        dayArg: 0,
+        weekdaySpecial: noSpecial(),
+        weekdayArg: 0,
+        weekdayNth: 0,
+    };
+
+    /// Whether the day of the month of `c` fits.
+    fn onDayOfMonth(borrow this, c: borrow Civil) -> bool {
+        let special = this.daySpecial;
+        if (special == lastDay()) {
+            return c.day == c.monthDays;
+        }
+        if (special == lastWeekday()) {
+            let last = c.monthDays;
+            let weekday = (c.weekday + 35 + last - c.day) % 7;
+            let fits = if (weekday == 6) last - 1 else if (weekday == 0) last - 2 else last;
+            return c.day == fits;
+        }
+        if (special == nearWeekday()) {
+            return c.day == nearestWeekday(this.dayArg, c);
+        }
+        return allows(this.days, c.day);
+    }
+
+    /// Whether the day of the week of `c` fits.
+    fn onDayOfWeek(borrow this, c: borrow Civil) -> bool {
+        let special = this.weekdaySpecial;
+        if (special == lastOfMonth()) {
+            return c.weekday == this.weekdayArg && c.day + 7 > c.monthDays;
+        }
+        if (special == nthOfMonth()) {
+            return c.weekday == this.weekdayArg && (c.day - 1) / 7 + 1 == this.weekdayNth;
+        }
+        return allows(this.weekdays, c.weekday);
+    }
 
     /// Whether the day of `c` fits.
     fn onDay(borrow this, c: borrow Civil) -> bool {
         if (!allows(this.months, c.month)) {
             return false;
         }
-        let day = allows(this.days, c.day);
-        let weekday = allows(this.weekdays, c.weekday);
+        let day = this.onDayOfMonth(c);
+        let weekday = this.onDayOfWeek(c);
         return if (this.openDay) day && weekday else day || weekday;
     }
 
@@ -388,6 +578,11 @@ public struct Scheduler {
         let parsed = Cron.parse(expression) ?? { return Err(ScheduleError.BadCron); };
         return this.add(job, parsed, 0);
     }
+
+    /// Adds `job`, due by `cron` (from `Cron.parseWith`, for another `DayRule`), from the first minute that begins
+    /// after `run` starts. The job's number, for `report`.
+    public fn cronParsed(borrow mut this, cron: Cron, job: Box<dyn Job + Send + Share>) -> Result<u32, ScheduleError> =>
+        this.add(job, cron, 0);
 
     /// Adds `job`, due every `seconds` from when `run` starts (the first run is one interval in). The interval is
     /// measured on the monotonic clock, so setting the system's clock does not move it.

@@ -30,7 +30,7 @@ fn whenACronExpressionIsNext() -> Result<void, TestFailure> {
     Check.equalU64(1704067200, nextOf("0 0 1 JAN *", 1700000000, 0))?;
     Check.equalU64(1709359800, nextOf("10-40/5 6 * mar,sep sat,sun", 1700000000, 0))?;
     Check.equalU64(1709294400, nextOf("0 12 */10 * *", 1709208000, 0))?; // from 29 February to 1 March
-    Check.equalU64(1710028800, nextOf("0 0 * * 0", 1709424000, 0))?; // from a Sunday's midnight to the next
+    Check.equalU64(1710028800, nextOf("0 0 * * 0", 1709424000, 0))?;     // from a Sunday's midnight to the next
     // Nine in the morning at UTC+5:30, a quarter past midnight at UTC-5.
     Check.equalU64(1700019000, nextOf("0 9 * * *", 1700000000, 19800))?;
     Check.equalU64(1700025300, nextOf("15 0 * * *", 1700000000, -18000))?;
@@ -44,6 +44,60 @@ fn whenACronExpressionIsNext() -> Result<void, TestFailure> {
     // A day no month has.
     Check.equalU64(1, nextOf("0 0 31 2 *", 1700000000, 0))?;
     Check.equalU64(1, nextOf("0 0 * * *", -5, 0))?;
+    return Ok();
+}
+
+/// `nextOf` for an expression read with `DayRule.WholeField`.
+fn nextWhole(expression: StringView, after: i64) -> u64 {
+    let cron = Cron.parseWith(expression, CronSyntax { days: DayRule.WholeField }) ?? { return 0; };
+    let t = cron.next(after, Zone.Utc) ?? { return 1; };
+    return truncate<u64>(t);
+}
+
+@test
+fn theDayRulesAndTheMonthsDays() -> Result<void, TestFailure> {
+    // `*/2` is restricted under `WholeField`: odd days, and Mondays; the 15th comes first.
+    Check.equalU64(1700049600, nextWhole("0 12 */2 * mon", 1700000000))?;
+    // `*` alone is open under both rules.
+    Check.equalU64(nextOf("0 9 13 * *", 1700000000, 0), nextWhole("0 9 13 * *", 1700000000))?;
+    // The last day: 29 February 2024, 28 February 2023.
+    Check.equalU64(1709218800, nextOf("0 15 L * *", 1706745600, 0))?;
+    Check.equalU64(1677596400, nextOf("0 15 l * *", 1675209600, 0))?;
+    // The last weekday of March 2024, which ends on a Sunday: Friday the 29th.
+    Check.equalU64(1711702800, nextOf("0 9 LW * *", 1709251200, 0))?;
+    // The weekday nearest the 15th: Saturday 15 June 2024 is Friday the 14th; Sunday 15 September Monday the 16th.
+    Check.equalU64(1718355600, nextOf("0 9 15W * *", 1717200000, 0))?;
+    Check.equalU64(1726477200, nextOf("0 9 15W * *", 1725148800, 0))?;
+    // Saturday 1 June 2024: Monday the 3rd, not May's last Friday.
+    Check.equalU64(1717405200, nextOf("0 9 1W * *", 1717200000, 0))?;
+    // The 31st: none in April 2024, Friday 31 May; Sunday 31 March is Friday the 29th.
+    Check.equalU64(1717146000, nextOf("0 9 31W * *", 1711929600, 0))?;
+    Check.equalU64(1711702800, nextOf("0 9 31W * *", 1709251200, 0))?;
+    // The last Friday of November 2023, the second Friday of December, the next month with a fifth Monday.
+    Check.equalU64(1700816400, nextOf("0 9 * * 5L", 1700000000, 0))?;
+    Check.equalU64(1700816400, nextOf("0 9 * * FRIL", 1700000000, 0))?;
+    Check.equalU64(1702026000, nextOf("0 9 * * fri#2", 1700000000, 0))?;
+    Check.equalU64(1706518800, nextOf("0 9 * * mon#5", 1700000000, 0))?;
+    Check.equalU64(1706518800, nextOf("0 9 * * 1#5", 1700000000, 0))?;
+    // `L` with `*/3` in the day of the week: both under Vixie's rule (Sunday 31 December), either under the other
+    // (Wednesday the 15th).
+    Check.equalU64(1704013200, nextOf("0 9 L * */3", 1700000000, 0))?;
+    Check.equalU64(1700038800, nextWhole("0 9 L * */3", 1700000000))?;
+    // `L` and `#` are restricted under both: either day.
+    Check.equalU64(1700038800, nextOf("0 9 L * wed#3", 1700000000, 0))?;
+    // Alone in their fields, and in range.
+    Check.equalU64(0, nextOf("0 9 L,5 * *", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 1-LW * *", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 L/2 * *", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 32W * *", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 0W * *", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 W * *", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 * * mon#6", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 * * mon#0", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 * * 8L", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 * * L", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("0 9 * * 1,5L", 1700000000, 0))?;
+    Check.equalU64(0, nextOf("L 9 * * *", 1700000000, 0))?;
     return Ok();
 }
 
@@ -61,7 +115,7 @@ fn whenACronExpressionIsDue() -> Result<void, TestFailure> {
 @test
 fn whatIsNotACronExpression() -> Result<void, TestFailure> {
     Check.equalU64(0, nextOf("", 1700000000, 0))?;
-    Check.equalU64(0, nextOf("* * * *", 1700000000, 0))?; // four fields
+    Check.equalU64(0, nextOf("* * * *", 1700000000, 0))?;     // four fields
     Check.equalU64(0, nextOf("* * * * * *", 1700000000, 0))?; // six
     Check.equalU64(0, nextOf("60 * * * *", 1700000000, 0))?;
     Check.equalU64(0, nextOf("* 24 * * *", 1700000000, 0))?;
@@ -112,6 +166,20 @@ fn done(s: borrow Scheduler, id: u32, runs: u64, failures: u64, lastAt: u64) -> 
     Check.equalU64(runs, r.runs)?;
     Check.equalU64(failures, r.failures)?;
     return Check.equalU64(lastAt, truncate<u64>(r.lastAt));
+}
+
+@test
+async fn theSchedulerTakesAParsedExpression() -> Result<void, TestFailure> {
+    var s = Scheduler.create(Zone.Utc);
+    let cron = Cron.parseWith("0 9 15W * *", CronSyntax { days: DayRule.WholeField }) ?? {
+        return Err(TestFailure.create("an expression"));
+    };
+    let nearest = added(s.cronParsed(cron, does(false)?))?;
+    // The minute before nine on Friday 14 June 2024, the weekday nearest Saturday the 15th; then nine.
+    Check.equalU64(0, await s.tick(1718355540, 1000) as u64)?;
+    Check.equalU64(1, await s.tick(1718355600, 2000) as u64)?;
+    done(s, nearest, 1, 0, 1718355600)?;
+    return Ok();
 }
 
 @test

@@ -302,8 +302,11 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   `forget(target)` and `clear()` drop what changed. The key is the target and the request fields named with
   `varyBy` (`accept-language`), which the responses list in `Vary`: do not keep what depends on who asks. Each
   worker keeps its own.
-- **Scheduled jobs.** `Scheduler` runs a `Job` by a cron expression (`0 9 * * mon-fri`, `*/15 * * * *`, `@daily`;
-  on UTC, the system's time zone with its daylight saving, or a fixed offset) or every so many seconds. An
+- **Scheduled jobs.** `Scheduler` runs a `Job` by a cron expression (`0 9 * * mon-fri`, `*/15 * * * *`, `@daily`,
+  `L`, `LW`, `15W`, `5L`, `mon#2`; on UTC, the system's time zone with its daylight saving, or a fixed offset) or every
+  so many seconds. The two day fields are joined as Vixie cron does (`*/2` is open); `Cron.parseWith` with
+  `DayRule.WholeField` joins them as Laravel does, and `Scheduler.cronParsed` takes the result
+  ([docs/decisions/0002](docs/decisions/0002-cron-days-and-extensions.md)). An
   expression is parsed once into bit sets and asked for its next time, so an idle scheduler does one comparison a
   job each second. Jobs run one at a time on the server's event loop; one that is late runs once, not once for each
   time it missed. `jobs.run` is raced against the server as `tend` is, and stops running jobs when the drain

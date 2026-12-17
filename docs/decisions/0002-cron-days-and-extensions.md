@@ -125,3 +125,12 @@ tests there now:
 2. **Accept `L`, `LW`, `nW`, `dL` and `d#k` in `parse` itself?** Recommended: yes, each alone in its field.
 3. **An option to refuse the `@` aliases?** Recommended: no; a caller checks for `@`.
 4. **A way to show a `Cron`'s fields again?** Recommended: no; the caller keeps the text it parsed.
+
+## 7. As built (2026-12-17)
+
+`src/schedule.cee`: `DayRule`, `CronSyntax`, `Cron.parseWith` (`parse` is `parseWith` with the defaults) and
+`Scheduler.cronParsed`; `Cron` gained the special day of the month (`L`, `LW`, `nW` with `n`) and of the week (`dL`,
+`d#k`), asked by `onDayOfMonth` and `onDayOfWeek`; `Civil` gained the year and the month's length. `L` and `W` are
+read in either case, as the names are. Tests in `tests/schedule.cee`: `theDayRulesAndTheMonthsDays` (each form, both
+rules, and the refusals of §5) and `theSchedulerTakesAParsedExpression`; `whenACronExpressionIsNext` keeps Vixie's
+rule for `0 12 */2 * mon`. The expected times were worked out with Python's `datetime`.
