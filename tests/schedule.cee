@@ -221,3 +221,62 @@ async fn theSchedulerRunsWhatIsDue() -> Result<void, TestFailure> {
     done(s, quarterly, 1, 1, 1700000100)?;
     return Ok();
 }
+
+/// New York's clock in 2024 (decision 0003 §5): UTC-5, and UTC-4 from 2024-03-10T07:00Z to 2024-11-03T06:00Z.
+struct NewYork2024 {}
+
+impl TimeZone for NewYork2024 {
+    fn offsetAt(borrow this, at: UnixTime) -> i32 =>
+        if (at.seconds >= 1710054000 && at.seconds < 1730613600) -14400 else -18000;
+}
+
+@test
+fn cronOnAnyTimeZone() -> Result<void, TestFailure> {
+    let ny = NewYork2024 {};
+    let twoAm = Cron.parse("0 2 * * *") ?? { return Err(TestFailure.create("an expression")); };
+    // 2:00 does not come on 10 March, when the clocks go from 2:00 to 3:00: the next is 2:00 EDT on the 11th.
+    Check.isTrue(twoAm.nextIn(1709971200, borrow ny) == Some(1710136800i64), "the spring night skipped")?;
+    let halfPastOne = Cron.parse("30 1 * * *") ?? { return Err(TestFailure.create("an expression")); };
+    // 1:30 comes twice on 3 November, at 05:30Z (EDT) and 06:30Z (EST), then once on the 4th.
+    Check.isTrue(halfPastOne.nextIn(1730592000, borrow ny) == Some(1730611800i64), "1:30 EDT")?;
+    Check.isTrue(halfPastOne.nextIn(1730611800, borrow ny) == Some(1730615400i64), "1:30 EST")?;
+    Check.isTrue(halfPastOne.nextIn(1730615400, borrow ny) == Some(1730701800i64), "the next day")?;
+    Check.isTrue(halfPastOne.dueIn(1730611800, borrow ny), "due at 1:30 EDT")?;
+    Check.isTrue(halfPastOne.dueIn(1730615459, borrow ny), "due to the end of 1:30 EST")?;
+    Check.isTrue(!halfPastOne.dueIn(1730613600, borrow ny), "not at 1:00 EST")?;
+    // lib/std's zones and `Zone` (as a `TimeZone`) agree with `next` on a `Zone`.
+    let weekdays = Cron.parse("0 9 * * mon-fri") ?? { return Err(TestFailure.create("an expression")); };
+    let india = FixedZone.of(19800) ?? { return Err(TestFailure.create("a zone")); };
+    Check.isTrue(weekdays.nextIn(1700000000, borrow india) == weekdays.next(1700000000, Zone.Fixed(19800)), "fixed")?;
+    Check.isTrue(weekdays.nextIn(1700000000, borrow india) == Some(1700038800i64 - 19800), "nine at UTC+5:30")?;
+    let utc = FixedZone.utc();
+    Check.isTrue(weekdays.dueIn(1700038800, borrow utc), "nine in UTC")?;
+    let fixed = Zone.Fixed(19800);
+    Check.isTrue(weekdays.nextIn(1700000000, borrow fixed) == Some(1700038800i64 - 19800), "Zone as a TimeZone")?;
+    let system = SystemZone.create();
+    let local = Zone.Local;
+    Check.isTrue(weekdays.nextIn(1700000000, borrow system) == weekdays.nextIn(1700000000, borrow local), "local")?;
+    return Ok();
+}
+
+@test
+async fn aJobOnItsOwnZone() -> Result<void, TestFailure> {
+    var s = Scheduler.create(Zone.Utc);
+    let utc = added(s.cron("30 1 * * *", does(false)?))?;
+    let ny = added(s.cronIn("30 1 * * *", NewYork2024 {}, does(false)?))?;
+    let system = added(s.cronIn("0 0 1 1 *", SystemZone.create(), does(false)?))?;
+    Check.isTrue(s.cronIn("not cron", FixedZone.utc(), does(false)?).isErr(), "not an expression")?;
+    // 2024-11-03T00:00Z; 01:30Z, UTC's; then New York's twice.
+    Check.equalU64(0, await s.tick(1730592000, 1000) as u64)?;
+    Check.equalU64(1, await s.tick(1730597400, 2000) as u64)?;
+    done(s, utc, 1, 0, 1730597400)?;
+    done(s, ny, 0, 0, 0)?;
+    Check.equalU64(1, await s.tick(1730611800, 3000) as u64)?;
+    done(s, ny, 1, 0, 1730611800)?;
+    Check.equalU64(0, await s.tick(1730611860, 4000) as u64)?;
+    Check.equalU64(1, await s.tick(1730615400, 5000) as u64)?;
+    done(s, ny, 2, 0, 1730615400)?;
+    done(s, utc, 1, 0, 1730597400)?;
+    done(s, system, 0, 0, 0)?;
+    return Ok();
+}

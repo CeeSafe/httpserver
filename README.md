@@ -39,8 +39,11 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- `ceesafec` 0.95.59 or later, 0.95.77 or later for `auth/` ([releases](https://github.com/CeeSafe/CeeSafe/releases),
-  or the [guide](https://ceesafe.github.io/CeeSafe/)'s installation page) and a C compiler (`cc`);
+- a `ceesafec` with CeeSafe's ADR 0390 (`TimeZone`, `Date`, `OffsetDateTime`), which no release has yet: build it
+  from CeeSafe's branch `claude/laravel-gaps-std-adrs`. 0.95.102 does not compile this branch (decision 0003). The
+  manifests still say `>=0.95.59` (`>=0.95.77` for `auth/`), since the branch's compiler calls itself 0.95.102; on
+  the release with ADR 0390 they become that version ([releases](https://github.com/CeeSafe/CeeSafe/releases), or
+  the [guide](https://ceesafe.github.io/CeeSafe/)'s installation page). And a C compiler (`cc`);
 - for `compress/` only, libzstd and libbrotli (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`).
   The other packages need no C library.
 
@@ -321,7 +324,10 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   worker keeps its own.
 - **Scheduled jobs.** `Scheduler` runs a `Job` by a cron expression (`0 9 * * mon-fri`, `*/15 * * * *`, `@daily`,
   `L`, `LW`, `15W`, `5L`, `mon#2`; on UTC, the system's time zone with its daylight saving, or a fixed offset) or every
-  so many seconds. The two day fields are joined as Vixie cron does (`*/2` is open); `Cron.parseWith` with
+  so many seconds. `Zone` is lib/std's `TimeZone`, and any `TimeZone` will do: `cron.nextIn(after, zone)`,
+  `cron.dueIn(at, zone)`, and `scheduler.cronIn(expression, zone, job)` for a job on a clock of its own, a tz
+  database's zone included, whose `offsetAt` must not block (checked when it compiles)
+  ([docs/decisions/0003](docs/decisions/0003-civil-time-and-zones.md); it needs a compiler with ADR 0390, above). The two day fields are joined as Vixie cron does (`*/2` is open); `Cron.parseWith` with
   `DayRule.WholeField` joins them as Laravel does, and `Scheduler.cronParsed` takes the result
   ([docs/decisions/0002](docs/decisions/0002-cron-days-and-extensions.md)). An
   expression is parsed once into bit sets and asked for its next time, so an idle scheduler does one comparison a

@@ -10,7 +10,8 @@
 // scheduler in one of them (`worker.index() == 0`) unless a job is each worker's own housekeeping.
 import web_core;
 
-/// Whose clock a cron expression's fields are read on.
+/// Whose clock a cron expression's fields are read on. It is lib/std's `TimeZone` too; `Cron.nextIn`, `dueIn` and
+/// `Scheduler.cronIn` take any `TimeZone` (decision 0003).
 public enum Zone {
     /// UTC.
     Utc,
@@ -21,59 +22,69 @@ public enum Zone {
     Fixed(i32),
 }
 
-/// The seconds to add to UTC at `t` in `zone`.
-fn offsetAt(zone: Zone, t: i64) -> i64 => match (zone) {
-    Zone.Utc => 0,
-    Zone.Local => Clock.localOffset(UnixTime { seconds: t, nanoseconds: 0 }) as i64,
-    Zone.Fixed(seconds) => seconds as i64,
-};
+/// `Zone` as lib/std's `TimeZone` (decision 0003): `Cron.dueIn`, `nextIn` and `Scheduler.cronIn` take any zone, a tz
+/// database's included.
+impl TimeZone for Zone {
+    fn offsetAt(borrow this, at: UnixTime) -> i32 => match (*this) {
+        Zone.Utc => 0,
+        Zone.Local => Clock.localOffset(at),
+        Zone.Fixed(seconds) => seconds,
+    };
+}
+
+/// A job's own zone, as the scheduler keeps it (`Scheduler.cronIn`). lib/std's `TimeZone.offsetAt` has no effect
+/// list, so a call through `dyn TimeZone` may block; this one may not, and `OnZone<Z>` is checked for each `Z`.
+interface JobZone {
+    @effects() fn offsetAt(borrow this, at: UnixTime) -> i32;
+}
+
+/// `Z` as a `JobZone`.
+struct OnZone<Z> {
+    zone: Z;
+}
+
+impl<Z: TimeZone> JobZone for OnZone<Z> {
+    fn offsetAt(borrow this, at: UnixTime) -> i32 => this.zone.offsetAt(at);
+}
+
+/// A job's own zone, shared by each start of the scheduler (`Scheduler.service`).
+struct JobClock {
+    zone: Arc<Box<dyn JobZone + Send + Share>>;
+}
+
+impl TimeZone for JobClock {
+    fn offsetAt(borrow this, at: UnixTime) -> i32 => this.zone.get().offsetAt(at);
+}
 
 /// The parts of a time that a cron expression reads.
 struct Civil {
-    year: i64;
     month: u32;
     day: u32;
+    /// Sunday 0, as cron counts.
     weekday: u32;
     hour: u32;
     minute: u32;
     /// How many days the month has.
     monthDays: u32;
+    /// Seconds since the day's midnight on its clock.
+    second: u32;
 }
 
-/// Whether `year` is a leap year in the proleptic Gregorian calendar.
-fn isLeapYear(year: i64) -> bool => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-
-/// The number of days of `month` (1 to 12) in `year`.
-fn daysIn(year: i64, month: u32) -> u32 {
-    if (month == 2) {
-        return if (isLeapYear(year)) 29 else 28;
-    }
-    return if (month == 4 || month == 6 || month == 9 || month == 11) 30 else 31;
-}
-
-/// The civil time `local` seconds after 1970-01-01T00:00 (not negative), in the proleptic Gregorian calendar.
-fn civil(local: i64) -> Civil {
-    let days = local / 86400;
-    let second = local % 86400;
-    // Days since 0000-03-01, in 400-year eras that start on a 1 March (Howard Hinnant's days-to-civil).
-    let z = days + 719468;
-    let era = z / 146097;
-    let dayOfEra = z - era * 146097;
-    let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
-    let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
-    let marchMonth = (5 * dayOfYear + 2) / 153;
-    let day = dayOfYear - (153 * marchMonth + 2) / 5 + 1;
-    let month = if (marchMonth < 10) marchMonth + 3 else marchMonth - 9;
-    let year = yearOfEra + era * 400 + (if (month <= 2) 1 else 0);
-    return Civil {
-        year: year,
-        month: truncate<u32>(month),
-        day: truncate<u32>(day),
-        weekday: truncate<u32>((days + 4) % 7), // 1970-01-01 was a Thursday
-        hour: truncate<u32>(second / 3600),
-        minute: truncate<u32>(second % 3600 / 60),
-        monthDays: daysIn(year, truncate<u32>(month)),
-    };
+/// What `zone`'s clock shows at `t` (Unix seconds); null outside the years -9999 to 9999.
+fn civilAt<Z: TimeZone>(t: i64, zone: borrow Z) -> Civil? {
+    let shown = UnixTime { seconds: t, nanoseconds: 0 };
+    let x = OffsetDateTime.fromUnix(t, 0, zone.offsetAt(shown)) ?? { return null; };
+    let date = x.date();
+    let time = x.time();
+    return Some(Civil {
+        month: date.month(),
+        day: date.day(),
+        weekday: date.weekday().daysFromSunday(),
+        hour: time.hour(),
+        minute: time.minute(),
+        monthDays: Date.daysInMonth(date.year(), date.month()),
+        second: time.secondsOfDay(),
+    });
 }
 
 /// The weekday (Monday to Friday) nearest day `n` of `c`'s month, within the month (cron's `nW`); 0 if the month
@@ -441,30 +452,33 @@ public struct Cron {
     }
 
     /// Whether the expression is due in the minute of `at` (Unix seconds, not negative) on `zone`'s clock.
-    public fn due(borrow this, at: i64, zone: Zone) -> bool {
-        let local = at + offsetAt(zone, at);
-        if (local < 0) {
+    public fn due(borrow this, at: i64, zone: Zone) -> bool => this.dueIn(at, borrow zone);
+
+    /// Whether the expression is due in the minute of `at` (Unix seconds, not negative) on `zone`'s clock: lib/std's
+    /// `FixedZone` or `SystemZone`, `Zone`, or a tz database's zone (decision 0003).
+    public fn dueIn<Z: TimeZone>(borrow this, at: i64, zone: borrow Z) -> bool {
+        if (at < 0) {
             return false;
         }
-        let c = civil(local);
+        let c = civilAt(at, zone) ?? { return false; };
         return this.onDay(c) && allows(this.hours, c.hour) && allows(this.minutes, c.minute);
     }
 
     /// The start of the first minute after `after` (Unix seconds) in which the expression is due on `zone`'s clock.
     /// Null if there is none in the eight years that follow (`0 0 31 2 *`).
-    public fn next(borrow this, after: i64, zone: Zone) -> i64? {
+    public fn next(borrow this, after: i64, zone: Zone) -> i64? => this.nextIn(after, borrow zone);
+
+    /// `next` on any zone's clock (decision 0003). A local time that a change of the clocks skips does not come that
+    /// day; one it repeats comes twice.
+    public fn nextIn<Z: TimeZone>(borrow this, after: i64, zone: borrow Z) -> i64? {
         if (after < 0) {
             return null;
         }
         let last = after + 8 * 366 * 86400;
         var t = (after / 60 + 1) * 60;
         while (t <= last) {
-            let local = t + offsetAt(zone, t);
-            if (local < 0) {
-                return null;
-            }
-            let c = civil(local);
-            let second = local % 86400;
+            let c = civilAt(t, zone) ?? { return null; };
+            let second = c.second as i64;
             if (!this.onDay(c)) {
                 // To the day's last hour, then hour by hour: a day the clocks change is not 24 hours long, so a
                 // jump of what is left of 24 could pass the first hour of the next day.
@@ -527,6 +541,8 @@ struct Entry {
     /// Shared, so that each start of the scheduler as a service (`Scheduler.service`) runs the same jobs.
     job: Arc<Box<dyn Job + Send + Share>>;
     cron: Cron;
+    /// The clock a cron job's expression is read on, if not the scheduler's (`cronIn`).
+    zone: JobClock?;
     /// The interval of a job that has one; 0 for a cron job.
     everyMs: u64;
     /// A cron job's next time (Unix seconds).
@@ -547,7 +563,13 @@ public struct Scheduler {
     /// A scheduler whose cron expressions are read on `zone`'s clock.
     public fn create(zone: Zone) -> Scheduler => Scheduler { jobs: Vector<Entry>.create(), zone: zone, last: 0 };
 
-    fn add(borrow mut this, job: Box<dyn Job + Send + Share>, cron: Cron, everyMs: u64) -> Result<u32, ScheduleError> {
+    fn add(
+        borrow mut this,
+        job: Box<dyn Job + Send + Share>,
+        cron: Cron,
+        zone: JobClock?,
+        everyMs: u64,
+    ) -> Result<u32, ScheduleError> {
         let id = truncate<u32>(this.jobs.length);
         let shared = match (Arc<Box<dyn Job + Send + Share>>.create(job)) {
             Ok(a) => a,
@@ -556,6 +578,7 @@ public struct Scheduler {
         let entry = Entry {
             job: shared,
             cron: cron,
+            zone: zone,
             everyMs: everyMs,
             nextAt: unknownTime(),
             nextMs: 0,
@@ -576,13 +599,34 @@ public struct Scheduler {
         job: Box<dyn Job + Send + Share>,
     ) -> Result<u32, ScheduleError> {
         let parsed = Cron.parse(expression) ?? { return Err(ScheduleError.BadCron); };
-        return this.add(job, parsed, 0);
+        return this.add(job, parsed, null, 0);
     }
 
     /// Adds `job`, due by `cron` (from `Cron.parseWith`, for another `DayRule`), from the first minute that begins
     /// after `run` starts. The job's number, for `report`.
     public fn cronParsed(borrow mut this, cron: Cron, job: Box<dyn Job + Send + Share>) -> Result<u32, ScheduleError> =>
-        this.add(job, cron, 0);
+        this.add(job, cron, null, 0);
+
+    /// Adds `job`, due by the cron expression `expression` read on `zone`'s clock instead of the scheduler's
+    /// (decision 0003): lib/std's `FixedZone` or `SystemZone`, `Zone`, or a tz database's zone. The job's number, for
+    /// `report`.
+    public fn cronIn<Z: TimeZone + Send + Share>(
+        borrow mut this,
+        expression: StringView,
+        zone: Z,
+        job: Box<dyn Job + Send + Share>,
+    ) -> Result<u32, ScheduleError> {
+        let parsed = Cron.parse(expression) ?? { return Err(ScheduleError.BadCron); };
+        let boxed: Box<dyn JobZone + Send + Share> = match (Box.create(OnZone<Z> { zone: zone })) {
+            Ok(b) => b,
+            Err(_) => { return Err(ScheduleError.OutOfMemory); },
+        };
+        let shared = match (Arc<Box<dyn JobZone + Send + Share>>.create(boxed)) {
+            Ok(a) => a,
+            Err(_) => { return Err(ScheduleError.OutOfMemory); },
+        };
+        return this.add(job, parsed, Some(JobClock { zone: shared }), 0);
+    }
 
     /// Adds `job`, due every `seconds` from when `run` starts (the first run is one interval in). The interval is
     /// measured on the monotonic clock, so setting the system's clock does not move it.
@@ -590,7 +634,16 @@ public struct Scheduler {
         if (seconds == 0) {
             return Err(ScheduleError.BadInterval);
         }
-        return this.add(job, Cron.never(), seconds as u64 * 1000);
+        return this.add(job, Cron.never(), null, seconds as u64 * 1000);
+    }
+
+    /// When cron job `i` is due next after `now`, on its clock; `noTime()` for never.
+    fn nextOf(borrow this, i: usize, now: i64) -> i64 {
+        let entry = borrow this.jobs[i];
+        return match (borrow entry.zone) {
+            Some(clock) => entry.cron.nextIn(now, clock),
+            null => entry.cron.nextIn(now, borrow this.zone),
+        } ?? noTime();
     }
 
     /// How many jobs there are.
@@ -631,12 +684,12 @@ public struct Scheduler {
                 }
             } else {
                 if (this.jobs[i].nextAt == unknownTime()) {
-                    this.jobs[i].nextAt = this.jobs[i].cron.next(now, this.zone) ?? noTime();
+                    this.jobs[i].nextAt = this.nextOf(i, now);
                 }
                 if (now >= this.jobs[i].nextAt) {
                     due = true;
                     at = this.jobs[i].nextAt;
-                    this.jobs[i].nextAt = this.jobs[i].cron.next(now, this.zone) ?? noTime();
+                    this.jobs[i].nextAt = this.nextOf(i, now);
                 }
             }
             if (!due) {
@@ -705,6 +758,10 @@ impl Service for Scheduled {
             let entry = Entry {
                 job: this.jobs[i].job.clone(),
                 cron: this.jobs[i].cron,
+                zone: match (borrow this.jobs[i].zone) {
+                    Some(c) => Some(JobClock { zone: c.zone.clone() }),
+                    null => null,
+                },
                 everyMs: this.jobs[i].everyMs,
                 nextAt: unknownTime(),
                 nextMs: 0,

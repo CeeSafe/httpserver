@@ -3,8 +3,11 @@
 - **Status:** **Accepted** by the owner, 2026-12-17 ("Accept all seven", with httpserver's five and sqlite's two),
   every question of §6 answered as recommended: (1) wait for CeeSafe's ADR 0390 and take lib/std's `TimeZone` and
   lib/core's civil types (§2.1), §2.2 only if 0390 were declined; (2) a zone per job (`Scheduler.cronIn`); (3)
-  httpserver does not depend on a tz database. Proposed the same day. **Pending:** CeeSafe's ADR 0390, accepted the
-  same day, is being implemented; this waits for the compiler release that has `TimeZone`.
+  httpserver does not depend on a tz database. Proposed the same day. Implemented the same day by §2.1 (§7), on
+  CeeSafe's ADR 0390 as built on CeeSafe's branch `claude/laravel-gaps-std-adrs`. **Needs a compiler with ADR 0390:**
+  no release has it yet, and 0.95.102 does not compile httpserver from this change on. The manifests' `ceesafec =
+  ">=0.95.59"` (`>=0.95.77` for `auth/`) stays until then, since the branch's compiler also calls itself 0.95.102; on
+  the release with ADR 0390 every manifest whose package uses httpserver's `src` becomes `>=` that release.
 - **Scope:** `src/schedule.cee` (`Zone`, `Cron`, `Scheduler`, the private `civil` and `offsetAt`).
 
 ## 1. Context
@@ -130,3 +133,36 @@ trips for years before 1970, 29 February, and the fold and gap rules.
 2. **A zone per job (`Scheduler.cronIn`)?** Recommended: yes; the scheduler's zone stays the default.
 3. **Should httpserver depend on a tz database to name zones itself (`Zone.named("America/New_York")`)?**
    Recommended: no; the program passes a zone that implements the interface.
+
+## 7. As built (2026-12-17)
+
+§2.1, on ADR 0390 as built on CeeSafe's branch `claude/laravel-gaps-std-adrs` (`lib/core/calendar.cee`,
+`lib/std/host.cee`; spec `type-system.md` §26.32), built and tested with that branch's `ceesafec`.
+
+- **Needs a compiler with ADR 0390.** 0.95.102 refuses `src/schedule.cee` (`'TimeZone' is not an interface`), so every
+  package that uses httpserver's `src` (all but `ws/`) stops compiling with it. On the release with ADR 0390, the
+  manifests' `ceesafec` minimum (`>=0.95.59`, `>=0.95.77` in `auth/`) becomes `>=` that release; it is not raised
+  now, because the branch's compiler still reports 0.95.102 and would then refuse the package.
+- **`impl TimeZone for Zone`**: `Utc` 0, `Fixed(s)` s, `Local` `Clock.localOffset`.
+- **`Cron.dueIn<Z: TimeZone>(at, zone: borrow Z)` and `nextIn<Z: TimeZone>(after, zone: borrow Z)`**; `due` and
+  `next` on a `Zone` call them. `next`'s rule for clock changes is unchanged (the scan over instants; `resolve` is
+  not used).
+- **`Scheduler.cronIn`** departs from §2.1's signature in one way: it is generic, `cronIn<Z: TimeZone + Send + Share>(
+  expression, zone: Z, job)`, not `zone: Arc<dyn TimeZone + Send + Share>`. lib/std's `TimeZone.offsetAt` has no
+  `@effects` list, so a call through `dyn TimeZone` may sleep (type-system.md §37.3), and the scheduler's `tick` is
+  async: the checker refuses it (N0295). Taking `Z` by value lets httpserver wrap it in a private interface whose
+  `offsetAt` is `@effects()`, checked for each `Z` where `cronIn` is called: `FixedZone`, `SystemZone`, `Zone` and a
+  zone that computes from a table pass; one whose `offsetAt` blocks (reads a file) is refused at compile time,
+  rather than stalling the event loop. A large zone shared by many jobs is passed as a small struct that holds an
+  `Arc` to it. (Were ADR 0390 to give `offsetAt` an `@effects()` or `@effects(alloc)` list, `Arc<dyn TimeZone>` would
+  work as §2.1 wrote it.) Each start of `Scheduler.service` shares the jobs' zones.
+- **The private civil code is gone**: `offsetAt(zone, t)`, `civil(local)` (Hinnant's days-to-civil), `isLeapYear`
+  and `daysIn`. A private `civilAt(t, zone)` reads `OffsetDateTime.fromUnix(t, 0, zone.offsetAt(…))`'s `Date` and
+  `TimeOfDay` (`Date.daysInMonth`, `weekday().daysFromSunday()`) into the fields `Cron` matches; null outside the
+  years -9999 to 9999, where `next` answers null and `due` false. `nearestWeekday` and the `L`/`W`/`#` rules stay as
+  decision 0002 built them.
+- **Tests** (`tests/schedule.cee`, beside the earlier ones, unchanged): `cronOnAnyTimeZone`, with a zone that switches
+  as New York did in 2024 (`0 2 * * *` skips 10 March; `30 1 * * *` comes at 05:30Z and 06:30Z on 3 November, then
+  on the 4th; `dueIn` at each; values checked against Python's `zoneinfo`), `FixedZone`, `Zone` as a `TimeZone` and
+  `SystemZone` against `Zone.Local`; and `aJobOnItsOwnZone`, a `cronIn` job beside a UTC one, through a scheduler's
+  `tick`.
