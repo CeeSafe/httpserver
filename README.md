@@ -662,6 +662,8 @@ h2load --h1 -c 64 -t 4 -D 8 http://127.0.0.1:8090/small
 The layout: each package has `ceesafe.toml`, `src/` and `tests/`; `tools/` has the checks that need several
 processes or a client written from the RFC, in Python with nothing to install. [AGENTS.md](AGENTS.md) is for coding
 agents: the commands, and the mistakes that code written from another language's habits makes in CeeSafe.
+A change to the public API, or to what documented behaviour means, is written first as a decision in
+[docs/decisions/](docs/decisions/README.md) and implemented once the owner accepts it.
 
 
 ```sh
