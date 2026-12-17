@@ -189,7 +189,8 @@ the bus and the shared rate limit.
 ## Using it in a program
 
 In the program's `ceesafe.toml`, name this repository and CeeSafe.Web's packages at the revision this one is built
-against (the one in [ceesafe.toml](ceesafe.toml)):
+against (the one in [ceesafe.toml](ceesafe.toml)). That revision, 5cd6ead, is on CeeSafe.Web's branch
+`claude/laravel-gaps` (Web ADRs 0033 and 0034), not yet on its main; the pin moves there once it is merged:
 
 ```toml
 [package]
@@ -202,9 +203,9 @@ polls = true              # the bound on a request that computes without waiting
 
 [dependencies]
 httpserver = { git = "https://github.com/CeeSafe/httpserver.git", rev = "<a commit of this repository>" }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "ceb684c", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "ceb684c", dir = "packages/web_transport" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "ceb684c", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "5cd6ead", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "5cd6ead", dir = "packages/web_transport" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "5cd6ead", dir = "packages/web_http" }
 ```
 
 The other packages are directories of this repository: add `dir`, as in
@@ -246,8 +247,10 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   a middleware's or handler's `Err(Status(s))` or `Err(Internal)` before its head, and a timeout's 504, with the
   request's context. `Files` leaves a missing file to them (`Err(Status(404))`), and `Files.serve` answers false
   for one, for a fallback that tries the files first ([docs/decisions/0001](docs/decisions/0001-unrouted-and-error-replies.md)).
-  Until CeeSafe.Web's `Exchange.restart`, a page for a failed handler closes its connection afterwards, and without
-  error pages a failure's reply drops the fields set before it.
+  With or without pages, httpserver answers a failure before the head through `Exchange.restart`: what the handler
+  wrote and the representation fields go, `Set-Cookie`, `Vary` and the other fields stay, the application's `after`
+  runs, and the connection is kept (a 500 closes it, as before). `Exchange.restart` comes from CeeSafe.Web's branch
+  `claude/laravel-gaps` (5cd6ead, Web ADR 0034), not yet merged: the pin moves to its main once it is.
 - **Groups.** A prefix and its middleware; groups nest. A middleware added with `useNamedIn` has a name, and
   `routeWithout(group, method, pattern, [names], handler)` adds a route that leaves those out.
 - **Middleware.** `before` runs in the order added, for the application and then for the route's group, and may

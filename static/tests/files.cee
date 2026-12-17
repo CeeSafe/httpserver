@@ -295,6 +295,20 @@ async fn checks(dir: StringView) -> Result<void, TestFailure> {
     // Another method on a path with no route: the error pages' 404, not the fallback.
     let posted = await served(a, "POST /app.js HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n".bytes())?;
     shaped(posted.view(), "HTTP/1.1 404 Not Found\r\n", "", "", "\r\n\r\nmissing route")?;
+    // Without error pages, `Files.handle`'s 404 goes through `Exchange.restart` (decision 0001 §2.3): the
+    // application's `after` adds its fields, and the connection serves the next request.
+    var plain = routed(App<St>.create(St {}, limits))?;
+    let headers: Box<dyn Middleware<St> + Send + Share> = alloc(Box.create(alloc(SecurityHeaders.defaults())?))?;
+    routed(plain.use(headers))?;
+    let bare: Box<dyn Handler<St> + Send + Share> =
+        alloc(Box.create(alloc(Files<St>.create(root.view(), FilesOptions.defaults()))?))?;
+    routed(plain.get("/site/{*path}", bare))?;
+    let kept = await served(
+        plain,
+        "GET /site/nope.css HTTP/1.1\r\nhost: a\r\n\r\nGET /site/app.js HTTP/1.1\r\nhost: a\r\n\r\n".bytes(),
+    )?;
+    shaped(kept.view(), "HTTP/1.1 404 Not Found\r\n", "\r\nx-frame-options: DENY\r\n", "", "\r\n\r\nlet a = 1;")?;
+    Check.isTrue(find(kept.view(), "\r\ncontent-length: 0\r\n\r\nHTTP/1.1 200 OK\r\n").isSome(), "the next request")?;
     return Ok();
 }
 

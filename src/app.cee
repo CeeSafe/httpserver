@@ -232,10 +232,10 @@ public struct App<S: Send + Share> {
     /// or fallback has (404), a method its routes do not take (405), and, while no head was sent, a middleware's or a
     /// handler's `Err(Status(s))` or `Err(Internal)`, and a request whose time was up (504). Not for a connection that
     /// failed (`Io`), nor for a handler that trapped, which its driver answers. The page runs under the request's
-    /// budget and once more under its timeout. Until CeeSafe.Web's `Exchange.restart` (decision 0001 §2.3), a page
-    /// for a failed handler or middleware closes its connection afterwards, since body bytes the handler wrote may
-    /// still wait in the buffer ahead of the page; and fields set before the failure stay. One per application; a
-    /// second replaces the first.
+    /// budget and once more under its timeout. A failed handler's or middleware's page starts from a restarted
+    /// response (`Exchange.restart`, decision 0001 §2.3): what the handler wrote is dropped, and so are the
+    /// representation fields; `Set-Cookie`, `Vary` and the others stay, and the connection is kept (closed after a
+    /// 500, as the driver's own). One per application; a second replaces the first.
     public fn errorPages(borrow mut this, pages: Box<dyn ErrorPages<S> + Send + Share>) {
         this.pages = Some(pages);
     }
@@ -349,8 +349,9 @@ public struct App<S: Send + Share> {
     }
 
     /// Whether the error pages, if there are any, answered `status` for `cause`: they returned `Ok`, with a response of
-    /// their own or with `status` and no content. Bounded by `ms` (0: no bound). A page that fails leaves its
-    /// connection to close after the plain reply.
+    /// their own or with `status` and no content. Bounded by `ms` (0: no bound). A page that fails is dropped
+    /// (`Exchange.restart`), for the caller's plain reply; if it had sent its head, that fails and the connection
+    /// closes.
     async fn rendered(
         borrow this,
         ctx: borrow mut Context<S>,
@@ -383,12 +384,17 @@ public struct App<S: Send + Share> {
         if (r.isOk()) {
             return true;
         }
-        exchange.closeConnection(); // what the page left in the buffer goes after the plain reply's end
+        let _ = exchange.restart(); // what the page left unsent goes; the fields set before it stay
         return false;
     }
 
-    /// `r`, the outcome of a request's middleware and handler, or `Ok` once the error pages answered its failure
-    /// (`errorPages`): `Status` and `Internal` before the head was sent, and the time running out (`timedOut`).
+    /// `r`, the outcome of a request's middleware and handler, or the reply httpserver sends for it (decision 0001
+    /// §2.3): for `Status` and `Internal` before the head was sent, and the time running out (`timedOut`), the
+    /// response starts again (`Exchange.restart`: the unsent body and the representation fields go, `Set-Cookie`,
+    /// `Vary` and the other fields stay), then the error pages answer it (`errorPages`), or the plain reply: the status
+    /// with no content. The application's `after` runs for it as for any response. `Internal` closes the connection
+    /// after it, as the driver's own 500 does. Once the head was sent, `r` goes back to the driver, which closes the
+    /// connection.
     async fn answered(
         borrow this,
         r: Result<void, HandlerError>,
@@ -398,9 +404,6 @@ public struct App<S: Send + Share> {
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<void, HandlerError> {
-        if (this.pages.isNull() || exchange.headSent()) {
-            return r;
-        }
         var status = Status.internalServerError();
         var cause = ErrorCause.Internal;
         match (r) {
@@ -410,15 +413,18 @@ public struct App<S: Send + Share> {
                 status = s;
                 cause = if (timedOut) ErrorCause.TimedOut else ErrorCause.Status;
             }
-            Err(HandlerError.Internal) => {}
+            Err(HandlerError.Internal) => { exchange.closeConnection(); }
         }
-        // Until CeeSafe.Web's `Exchange.restart` (decision 0001 §2.3): body bytes the handler wrote may wait in the
-        // buffer, ahead of the page; closing after it keeps them from the connection's next response.
-        exchange.closeConnection();
+        if (!exchange.restart()) {
+            return r; // the head has left
+        }
         if (await this.rendered(ctx, request, exchange, status, cause, ms)) {
             return Ok();
         }
-        return r;
+        if (exchange.headSent()) {
+            return r; // a page sent its head, then failed
+        }
+        return await exchange.send(status, "".bytes());
     }
 
     /// Bounds every request: one whose middleware and handler have not returned after `ms` is cancelled and

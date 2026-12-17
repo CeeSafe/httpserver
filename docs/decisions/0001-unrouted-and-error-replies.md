@@ -4,8 +4,9 @@
   every question of §6 answered as recommended: (1) a fallback takes GET and HEAD only; (2) `restart` drops the
   representation fields and `cache-control`/`expires`; (3) a timeout's 504 goes through the hook, under a second bound
   of the same length; (4) one hook per application; (5) CeeSafe.Web is asked for `Exchange.restart`. Proposed the same
-  day. **Pending:** §2.3 (error replies that keep their fields, through `Exchange.restart`), until CeeSafe.Web's Web
-  ADR for it is accepted and released; §2.1, §2.2 and §2.4 are implemented without it (§7).
+  day. Implemented in full (§7): §2.1, §2.2 and §2.4 first, then §2.3 once CeeSafe.Web's Web ADR 0034 (accepted and
+  implemented 2026-12-17) gave `Exchange.restart`. **To move:** the CeeSafe.Web pin, 5cd6ead on CeeSafe.Web's branch
+  `claude/laravel-gaps`, not yet merged; it moves to CeeSafe.Web's main once that branch is merged.
 - **Scope:** `src/app.cee` (`App`), `src/handler.cee` (a new interface), `static/src/files.cee` (`Files`),
   `vite/src/frontend.cee` (its reserved-prefix 404). CeeSafe.Web's `web_http` `Exchange` (one method, its own Web ADR).
 
@@ -227,28 +228,33 @@ In `tests/app.cee` (and `static/tests/files.cee`), over the mock connection as t
 5. **Ask CeeSafe.Web for `Exchange.restart` (§2.3.1)?** Recommended: yes, as a Web ADR, before this is implemented;
    httpserver's manifest then pins the revision that has it.
 
-## 7. As built (2026-12-17), without §2.3
+## 7. As built (2026-12-17)
 
-§2.1, §2.2 and §2.4 are implemented; §2.3 (`Exchange.restart`, and error replies that keep their fields without a
-hook) waits for CeeSafe.Web's Web ADR. What that leaves, until then:
+§2.1, §2.2 and §2.4 came first, without §2.3; §2.3 followed the same day, on CeeSafe.Web's `Exchange.restart` (Web
+ADR 0034, as §2.3.1 asked, also with `ResponseHead.removeNamed` public).
 
-- **Without error pages**, nothing changes but `Files` and `Frontend`: their 404 is now `Err(Status(404))`, which the
-  driver answers with `respondError`, an empty 404 without the fields set before it and without the application's
-  `after` (`Cors`, `SecurityHeaders`). The 404 and 405 of a path with no route are sent as before.
-- **With error pages**, a page for a failed middleware or handler (`Status`, `Internal`, `TimedOut`) is sent through
-  the exchange as it stands: the fields set before the failure stay (`Set-Cookie`, `x-…`, also a `content-type`,
-  which a page that sets its own then sends twice), and the connection closes after the page, since body bytes the
-  handler wrote may wait in the buffer ahead of it and would otherwise run into the next response. A handler that had
-  begun its body gets a page that the close cuts short (`errorPagesAnswerWhatHttpserverAnswers`, `/started`). Pages
-  for the 404 and 405 of a path with no route keep the connection: no handler ran.
-- `restart` will remove both: the page then starts from a clean body with the representation fields dropped, and
-  keeps the connection.
+- **CeeSafe.Web's pin.** Every manifest of this repository names CeeSafe.Web at 5cd6ead, the head of its branch
+  `claude/laravel-gaps` (Web ADRs 0033 and 0034), which is not merged yet. Once it is, the pins move to the merge on
+  CeeSafe.Web's main, and `ceesafec fetch` rewrites the locks.
+- **§2.3.** `App.answered` takes a route's `Err(Status(s))`, `Err(Internal)` and the timeout's 504 while no head was
+  sent: `restart`, then the error pages, or the plain reply (`send(status, "")`) without pages or when they fail. The
+  application's `after` runs for it, `Set-Cookie`, `Vary` and the other fields stay, and what the handler wrote and
+  the representation fields are gone. If `restart` answers false (the head had left), the error goes back to the
+  driver, which closes the connection, as before.
+- **The interim limits are gone.** Without pages, `Files`' and `Frontend`'s 404 keep the fields and run `after`. A
+  page for a failed handler no longer closes its connection, and a handler that had begun its body (still
+  buffered) gets the whole page in place of it (`/started`).
+- **One departure, a refinement of §2.3:** an `Internal` (500) still closes its connection after the reply, page or
+  plain, as the driver's own `respondError(500, close)` does: a handler that failed that way may have left the
+  request in a state the connection should not carry on from. `Status` and `TimedOut` keep the connection.
+- **Not tested here:** HTTP/2 and HTTP/3. `restart` is the exchange's own and is tested over HTTP/1.1 and HTTP/2 in
+  CeeSafe.Web; httpserver's tests run over HTTP/1.1.
 
 As built:
 
 - `src/handler.cee`: `ErrorCause` and `ErrorPages<S>`. The status is set before `render`, so a page that returns `Ok`
-  without sending leaves that status with no content (and the fields); a page that fails leaves httpserver's plain
-  reply, the connection closing after it.
+  without sending leaves that status with no content (and the fields); a page that fails is dropped with a second
+  `restart`, and httpserver's plain reply follows.
 - `src/app.cee`: `fallback`, `fallbackIn`, `fallbackWithout` (decision 0004's form; a second fallback for a group
   replaces the first, and its exclusions), `errorPages`, `allowValue`. A fallback is a route of its group that no path
   leads to (`Router.addUnrouted`), found after `Router.find` answers `NotFound` for GET or HEAD, so its group's
@@ -257,5 +263,7 @@ As built:
 - `static/src/files.cee`: `Files.serve`; `handle` is `serve`, then `Err(Status(404))`. `vite/src/frontend.cee`: the
   reserved prefixes' 404 is `Err(Status(404))`.
 - Tests: `tests/errors.cee` (`fallbacksTakeWhatNoRouteHas`, `errorPagesAnswerWhatHttpserverAnswers`,
-  `errorPagesThatFailLeaveThePlainReply`) and `static/tests/files.cee` (`Files.handle`'s 404 through the pages,
-  `serve` as a fallback, another method's 404).
+  `errorPagesThatFailLeaveThePlainReply`, `errorRepliesKeepTheirFields`: the fields that stay and go, the next
+  request on the same connection, a 500's close, a flushed head) and `static/tests/files.cee` (`Files.handle`'s 404
+  through the pages and, without them, with `SecurityHeaders`' fields and the next request; `serve` as a fallback;
+  another method's 404).
