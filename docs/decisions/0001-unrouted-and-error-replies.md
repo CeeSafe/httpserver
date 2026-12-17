@@ -226,3 +226,36 @@ In `tests/app.cee` (and `static/tests/files.cee`), over the mock connection as t
    later without changing this one.
 5. **Ask CeeSafe.Web for `Exchange.restart` (§2.3.1)?** Recommended: yes, as a Web ADR, before this is implemented;
    httpserver's manifest then pins the revision that has it.
+
+## 7. As built (2026-12-17), without §2.3
+
+§2.1, §2.2 and §2.4 are implemented; §2.3 (`Exchange.restart`, and error replies that keep their fields without a
+hook) waits for CeeSafe.Web's Web ADR. What that leaves, until then:
+
+- **Without error pages**, nothing changes but `Files` and `Frontend`: their 404 is now `Err(Status(404))`, which the
+  driver answers with `respondError`, an empty 404 without the fields set before it and without the application's
+  `after` (`Cors`, `SecurityHeaders`). The 404 and 405 of a path with no route are sent as before.
+- **With error pages**, a page for a failed middleware or handler (`Status`, `Internal`, `TimedOut`) is sent through
+  the exchange as it stands: the fields set before the failure stay (`Set-Cookie`, `x-…`, also a `content-type`,
+  which a page that sets its own then sends twice), and the connection closes after the page, since body bytes the
+  handler wrote may wait in the buffer ahead of it and would otherwise run into the next response. A handler that had
+  begun its body gets a page that the close cuts short (`errorPagesAnswerWhatHttpserverAnswers`, `/started`). Pages
+  for the 404 and 405 of a path with no route keep the connection: no handler ran.
+- `restart` will remove both: the page then starts from a clean body with the representation fields dropped, and
+  keeps the connection.
+
+As built:
+
+- `src/handler.cee`: `ErrorCause` and `ErrorPages<S>`. The status is set before `render`, so a page that returns `Ok`
+  without sending leaves that status with no content (and the fields); a page that fails leaves httpserver's plain
+  reply, the connection closing after it.
+- `src/app.cee`: `fallback`, `fallbackIn`, `fallbackWithout` (decision 0004's form; a second fallback for a group
+  replaces the first, and its exclusions), `errorPages`, `allowValue`. A fallback is a route of its group that no path
+  leads to (`Router.addUnrouted`), found after `Router.find` answers `NotFound` for GET or HEAD, so its group's
+  middleware, timeout, budget and access log apply as to a route. The timeout's 504 is told from a handler's own
+  504 by the time it took. The page runs under the request's budget, and once more under its timeout.
+- `static/src/files.cee`: `Files.serve`; `handle` is `serve`, then `Err(Status(404))`. `vite/src/frontend.cee`: the
+  reserved prefixes' 404 is `Err(Status(404))`.
+- Tests: `tests/errors.cee` (`fallbacksTakeWhatNoRouteHas`, `errorPagesAnswerWhatHttpserverAnswers`,
+  `errorPagesThatFailLeaveThePlainReply`) and `static/tests/files.cee` (`Files.handle`'s 404 through the pages,
+  `serve` as a fallback, another method's 404).

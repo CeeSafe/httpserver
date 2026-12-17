@@ -63,7 +63,10 @@ async fn responsesKeptAndAnsweredAgain() -> Result<void, TestFailure> {
     let unchanged = "HTTP/1.1 304 Not Modified\r\netag: W/\"2-08cf0b07b5709128\"\r\nage: 0\r\n\r\n";
     let held = await served(a, "GET /page HTTP/1.1\r\nhost: a\r\nif-none-match: W/\"2-08cf0b07b5709128\"\r\n\r\n")?;
     Check.equalBytes(unchanged.bytes(), held.view())?;
-    let listed = await served(a, "GET /page HTTP/1.1\r\nhost: a\r\nif-none-match: \"x\", \"2-08cf0b07b5709128\"\r\n\r\n")?;
+    let listed = await served(
+        a,
+        "GET /page HTTP/1.1\r\nhost: a\r\nif-none-match: \"x\", \"2-08cf0b07b5709128\"\r\n\r\n",
+    )?;
     Check.equalBytes(unchanged.bytes(), listed.view())?;
     let other = await served(a, "GET /page HTTP/1.1\r\nhost: a\r\nif-none-match: \"2-08cf0b07b5709129\"\r\n\r\n")?;
     Check.equalBytes(again.view(), other.view())?;
@@ -78,7 +81,10 @@ async fn responsesKeptAndAnsweredAgain() -> Result<void, TestFailure> {
     )?;
     // A POST is neither answered from the cache nor kept.
     let posted = await served(a, "POST /page HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n")?;
-    Check.equalBytes("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 2\r\n\r\nv3".bytes(), posted.view())?;
+    Check.equalBytes(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 2\r\n\r\nv3".bytes(),
+        posted.view(),
+    )?;
     let still = await served(a, "GET /page HTTP/1.1\r\nhost: a\r\n\r\n")?;
     Check.equalBytes(again.view(), still.view())?;
     // A response longer than the cache keeps runs the handler every time.
@@ -179,7 +185,10 @@ async fn responsesThatVary() -> Result<void, TestFailure> {
     Check.isTrue(deNew.view()[deNew.length - 3..] == "de6".bytes(), "German, the sixth run")?;
     // A 304 the handler's `send` answers varies as the 200 it stands for does (RFC 9110 §15.4.5).
     cache.get().forget("/hello");
-    let unchanged = await served(a, "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: fr\r\nif-none-match: *\r\n\r\n")?;
+    let unchanged = await served(
+        a,
+        "GET /hello HTTP/1.1\r\nhost: a\r\naccept-language: fr\r\nif-none-match: *\r\n\r\n",
+    )?;
     let text = unchanged.view();
     Check.isTrue(text.startsWith("HTTP/1.1 304".bytes()), "a 304 from the handler's send")?;
     Check.isTrue(text.indexOf("\r\nvary: accept-language, x-plan\r\n".bytes()).isSome(), "the 304 varies")?;

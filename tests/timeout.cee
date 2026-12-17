@@ -38,7 +38,9 @@ impl Handler<St> for Slow {
 }
 
 fn slow(ms: u64, headFirst: bool, flushed: bool) -> Result<Box<dyn Handler<St> + Send + Share>, TestFailure> {
-    let h: Box<dyn Handler<St> + Send + Share> = alloc(Box.create(Slow { ms: ms, headFirst: headFirst, flushed: flushed }))?;
+    let h: Box<dyn Handler<St> + Send + Share> = alloc(
+        Box.create(Slow { ms: ms, headFirst: headFirst, flushed: flushed }),
+    )?;
     return Ok(h);
 }
 

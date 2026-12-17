@@ -25,6 +25,12 @@ public struct MiddlewareId {
     private entry: u32;
 }
 
+/// A fallback (`App.fallbackIn`): its group, and its route's index in the router.
+struct Fallback {
+    group: u32;
+    route: u32;
+}
+
 /// What an application tells of each request it has answered: `App.logTo`.
 public interface AccessLog {
     /// One request. `scope` has its connection and what the filters left (`"trace"`, `"user"`). `status` is the
@@ -63,6 +69,10 @@ public struct App<S: Send + Share> {
     private skipOf: Vector<u32>;
     /// The chain entries (indexes into `hooks`) each such route does not run.
     private skipSets: Vector<Vector<u32>>;
+    /// The fallbacks, one a group at most (`fallbackIn`).
+    private fallbacks: Vector<Fallback>;
+    /// What renders the errors httpserver answers itself (`errorPages`).
+    private pages: Box<dyn ErrorPages<S> + Send + Share>?;
 
     /// An application owning `state`, with no routes and no middleware; `limits` bound each connection's requests.
     public fn create(state: S, limits: Limits) -> Result<App<S>, RouteError> {
@@ -86,6 +96,8 @@ public struct App<S: Send + Share> {
             gauge: ConnectionGauge.none(),
             skipOf: Vector<u32>.create(),
             skipSets: Vector<Vector<u32>>.create(),
+            fallbacks: Vector<Fallback>.create(),
+            pages: null,
         });
     }
 
@@ -124,6 +136,13 @@ public struct App<S: Send + Share> {
         without: Slice<MiddlewareId>,
         handler: Box<dyn Handler<S> + Send + Share>,
     ) -> Result<void, RouteError> {
+        let skipped = this.leftOut(group, without)?;
+        this.routeIn(group, method, pattern, handler)?;
+        return this.leaveOut(truncate<u32>(this.routes.count() - 1), skipped);
+    }
+
+    /// The chain entries `without` names, each one of `group`'s.
+    fn leftOut(borrow this, group: u32, without: Slice<MiddlewareId>) -> Result<Vector<u32>, RouteError> {
         if (group as usize >= this.groups.length) {
             return Err(RouteError.NoSuchGroup);
         }
@@ -134,17 +153,91 @@ public struct App<S: Send + Share> {
             }
             skipped.push(id.entry).mapErr(outOfMemory)?;
         }
-        this.routeIn(group, method, pattern, handler)?;
-        let route = this.routes.count() - 1;
+        return Ok(skipped);
+    }
+
+    /// Records that route `route` does not run the entries `skipped` (none: it runs them all).
+    fn leaveOut(borrow mut this, route: u32, skipped: Vector<u32>) -> Result<void, RouteError> {
+        let at = route as usize;
         if (skipped.length == 0) {
+            if (at < this.skipOf.length) {
+                this.skipOf[at] = 0;
+            }
             return Ok();
         }
-        while (this.skipOf.length < route) {
+        while (this.skipOf.length <= at) {
             this.skipOf.push(0).mapErr(outOfMemory)?;
         }
         this.skipSets.push(skipped).mapErr(outOfMemory)?;
-        this.skipOf.push(truncate<u32>(this.skipSets.length)).mapErr(outOfMemory)?;
+        this.skipOf[at] = truncate<u32>(this.skipSets.length);
         return Ok();
+    }
+
+    /// Handles the GET and HEAD requests (HEAD through GET) whose path no route has, behind the application's
+    /// middleware: `fallbackIn` with group 0.
+    public fn fallback(borrow mut this, handler: Box<dyn Handler<S> + Send + Share>) -> Result<void, RouteError> =>
+        this.fallbackIn(0, handler);
+
+    /// `fallback` for the paths under `group`'s prefix (the prefix itself included, and `/` after it: `/api` holds
+    /// `/api/x`, not `/apix`), behind `group`'s middleware, with its timeout and budget. The fallback of the longest
+    /// prefix that holds the path wins; a second fallback for one group replaces the first. Another method on a path
+    /// that no route has is 404, without the fallback or its group's middleware; a path that has routes, but none for
+    /// the method, is 405 as before. The handler has no route parameters: it reads `request.path()`.
+    public fn fallbackIn(
+        borrow mut this,
+        group: u32,
+        handler: Box<dyn Handler<S> + Send + Share>,
+    ) -> Result<void, RouteError> {
+        let none: Slice<MiddlewareId> = [];
+        return this.fallbackWithout(group, none, handler);
+    }
+
+    /// `fallbackIn` for a fallback that does not run the middleware named in `without` (`routeWithout`'s rules).
+    public fn fallbackWithout(
+        borrow mut this,
+        group: u32,
+        without: Slice<MiddlewareId>,
+        handler: Box<dyn Handler<S> + Send + Share>,
+    ) -> Result<void, RouteError> {
+        let skipped = this.leftOut(group, without)?;
+        for (i in 0..this.fallbacks.length) {
+            if (this.fallbacks[i].group == group) {
+                let route = this.fallbacks[i].route;
+                this.routes.replaceHandler(route, handler);
+                return this.leaveOut(route, skipped);
+            }
+        }
+        let route = this.routes.addUnrouted(group, handler)?;
+        this.fallbacks.push(Fallback { group: group, route: route }).mapErr(outOfMemory)?;
+        return this.leaveOut(route, skipped);
+    }
+
+    /// The route of the fallback whose group's prefix is the longest that holds `path`, or null.
+    fn fallbackFor(borrow this, path: Slice<u8>) -> u32? {
+        var best: u32? = null;
+        var bestLength: usize = 0;
+        for (i in 0..this.fallbacks.length) {
+            let prefix = this.groups[this.fallbacks[i].group as usize].prefix.view();
+            let holds = prefix.length == 0 ||
+                (path.startsWith(prefix) && (path.length == prefix.length || path[prefix.length] == 47));
+            if (holds && (best.isNull() || prefix.length > bestLength)) {
+                best = Some(this.fallbacks[i].route);
+                bestLength = prefix.length;
+            }
+        }
+        return best;
+    }
+
+    /// Renders the errors httpserver answers itself with `pages` from now on (docs/decisions/0001): a path no route
+    /// or fallback has (404), a method its routes do not take (405), and, while no head was sent, a middleware's or a
+    /// handler's `Err(Status(s))` or `Err(Internal)`, and a request whose time was up (504). Not for a connection that
+    /// failed (`Io`), nor for a handler that trapped, which its driver answers. The page runs under the request's
+    /// budget and once more under its timeout. Until CeeSafe.Web's `Exchange.restart` (decision 0001 §2.3), a page
+    /// for a failed handler or middleware closes its connection afterwards, since body bytes the handler wrote may
+    /// still wait in the buffer ahead of the page; and fields set before the failure stay. One per application; a
+    /// second replaces the first.
+    public fn errorPages(borrow mut this, pages: Box<dyn ErrorPages<S> + Send + Share>) {
+        this.pages = Some(pages);
     }
 
     /// Whether route `index` leaves out chain entry `entry`.
@@ -171,7 +264,7 @@ public struct App<S: Send + Share> {
         }
         match (found) {
             RouteMatch.Found(index) => { return await this.routes.handler(index).handle(ctx, request, exchange); }
-            _ => { return await this.unrouted(found, request, exchange); }
+            _ => { return await this.unrouted(found, ctx, request, exchange); }
         }
     }
 
@@ -213,29 +306,119 @@ public struct App<S: Send + Share> {
         return Ok(Flow.Continue);
     }
 
-    /// The answer for a path without a route for the request's method.
+    /// The answer for a path without a route for the request's method: the error pages' (`errorPages`) for 404 and
+    /// 405, else an empty one.
     async fn unrouted(
         borrow this,
         found: RouteMatch,
+        ctx: borrow mut Context<S>,
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<void, HandlerError> {
+        let options = Methods.same(request.method(), Method.Options);
         match (found) {
-            RouteMatch.MethodNotAllowed(mask) => {
-                let options = Methods.same(request.method(), Method.Options);
+            RouteMatch.MethodNotAllowed(methods) => {
+                let mask = methods | (1u32 << Methods.index(Method.Options));
+                if (!options && await this.rendered(
+                    ctx,
+                    request,
+                    exchange,
+                    Status.methodNotAllowed(),
+                    ErrorCause.MethodNotAllowed(mask),
+                    0,
+                )) {
+                    return Ok();
+                }
                 var text = [0u8; 96];
-                let n = allowText(mask | (1u32 << Methods.index(Method.Options)), mut text);
+                let n = allowText(mask, mut text);
                 exchange.header("allow", text[0..n])?;
                 let status = if (options) Status.noContent() else Status.methodNotAllowed();
                 return await exchange.send(status, "".bytes());
             }
             _ => {
-                let options = Methods.same(request.method(), Method.Options);
                 let asterisk = Ascii.equals(request.path().bytes(), "*");
-                let status = if (options && asterisk) Status.noContent() else Status.notFound();
-                return await exchange.send(status, "".bytes());
+                if (options && asterisk) {
+                    return await exchange.send(Status.noContent(), "".bytes());
+                }
+                if (await this.rendered(ctx, request, exchange, Status.notFound(), ErrorCause.NotFound, 0)) {
+                    return Ok();
+                }
+                return await exchange.send(Status.notFound(), "".bytes());
             }
         }
+    }
+
+    /// Whether the error pages, if there are any, answered `status` for `cause`: they returned `Ok`, with a response of
+    /// their own or with `status` and no content. Bounded by `ms` (0: no bound). A page that fails leaves its
+    /// connection to close after the plain reply.
+    async fn rendered(
+        borrow this,
+        ctx: borrow mut Context<S>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+        status: StatusCode,
+        cause: ErrorCause,
+        ms: u64,
+    ) -> bool {
+        let pages = match (borrow this.pages) {
+            Some(p) => p,
+            null => { return false; },
+        };
+        if (exchange.headSent()) {
+            return false;
+        }
+        // A page that returns without a response of its own leaves this status, with no content.
+        exchange.setStatus(status);
+        var r: Result<void, HandlerError> = Ok();
+        if (ms == 0) {
+            r = await pages.render(ctx, request, exchange, status, cause);
+        } else {
+            let late = StatusCode.of(504) ?? Status.notFound();
+            r = await Async.timeout(
+                ms,
+                HandlerError.Status(late),
+                async () => await pages.render(ctx, request, exchange, status, cause),
+            );
+        }
+        if (r.isOk()) {
+            return true;
+        }
+        exchange.closeConnection(); // what the page left in the buffer goes after the plain reply's end
+        return false;
+    }
+
+    /// `r`, the outcome of a request's middleware and handler, or `Ok` once the error pages answered its failure
+    /// (`errorPages`): `Status` and `Internal` before the head was sent, and the time running out (`timedOut`).
+    async fn answered(
+        borrow this,
+        r: Result<void, HandlerError>,
+        timedOut: bool,
+        ms: u64,
+        ctx: borrow mut Context<S>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<void, HandlerError> {
+        if (this.pages.isNull() || exchange.headSent()) {
+            return r;
+        }
+        var status = Status.internalServerError();
+        var cause = ErrorCause.Internal;
+        match (r) {
+            Ok() => { return r; }
+            Err(HandlerError.Io(_)) => { return r; }
+            Err(HandlerError.Status(s)) => {
+                status = s;
+                cause = if (timedOut) ErrorCause.TimedOut else ErrorCause.Status;
+            }
+            Err(HandlerError.Internal) => {}
+        }
+        // Until CeeSafe.Web's `Exchange.restart` (decision 0001 §2.3): body bytes the handler wrote may wait in the
+        // buffer, ahead of the page; closing after it keeps them from the connection's next response.
+        exchange.closeConnection();
+        if (await this.rendered(ctx, request, exchange, status, cause, ms)) {
+            return Ok();
+        }
+        return r;
     }
 
     /// Bounds every request: one whose middleware and handler have not returned after `ms` is cancelled and
@@ -713,7 +896,19 @@ impl<S: Send + Share> Application for App<S> {
         connection: borrow ConnectionContext,
     ) -> Result<void, HandlerError> {
         var params = Params.empty();
-        let found = this.routes.find(request.method(), request.path().bytes(), mut params);
+        var found = this.routes.find(request.method(), request.path().bytes(), mut params);
+        match (found) {
+            RouteMatch.NotFound => {
+                let method = request.method();
+                if (Methods.same(method, Method.Get) || Methods.same(method, Method.Head)) {
+                    match (this.fallbackFor(request.path().bytes())) {
+                        Some(route) => { found = RouteMatch.Found(route); }
+                        null => {}
+                    }
+                }
+            }
+            _ => {}
+        }
         let group = match (found) {
             RouteMatch.Found(index) => this.routes.group(index),
             _ => 0,
@@ -735,16 +930,24 @@ impl<S: Send + Share> Application for App<S> {
                     Err(_) => { return Err(HandlerError.Internal); }
                 }
             }
+            var timedOut = false;
             if (ms == 0) {
                 r = await this.dispatch(found, mut ctx, request, exchange);
             } else {
                 let late = StatusCode.of(504) ?? Status.notFound();
+                let start = Clock.monotonicNanos();
                 r = await Async.timeout(
                     ms,
                     HandlerError.Status(late),
                     async () => await this.dispatch(found, mut ctx, request, exchange),
                 );
+                // The timeout's own 504, not one the handler returned before its time was up.
+                timedOut = match (r) {
+                    Err(HandlerError.Status(s)) => s.code() == 504 && Clock.monotonicNanos() - start >= ms * 1000000,
+                    _ => false,
+                };
             }
+            r = await this.answered(r, timedOut, ms, mut ctx, request, exchange);
         }
         match (borrow this.log) {
             Some(log) => {
@@ -803,6 +1006,14 @@ fn altSvc(port: u16, out: borrow mut [u8; 32]) -> usize {
     w.decimal(port as u64);
     w.text("\"; ma=86400");
     return w.written().length;
+}
+
+/// The methods in `mask` (over `Methods.index`, as `ErrorCause.MethodNotAllowed` gives them) as an `Allow` value,
+/// `GET, HEAD, OPTIONS`, appended to `out`.
+public fn allowValue(mask: u32, out: borrow mut Vector<u8>) -> Result<void, AllocError> {
+    var text = [0u8; 96];
+    let n = allowText(mask, mut text);
+    return out.extend(text[0..n]);
 }
 
 /// The methods in `mask` (over `Methods.index`), as an `Allow` value ("GET, HEAD, OPTIONS") in `out`; its length.

@@ -240,6 +240,14 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   Literal text wins over a parameter with a kind, that over a plain parameter, that over the rest of the path. Routes
   without a parameter are found in a hash table, the others in a tree over the path's segments. A path with routes
   but none for the method is 405 with `Allow`; OPTIONS is 204 with `Allow`; HEAD goes through GET.
+- **Fallbacks and error pages.** `app.fallback(handler)` takes the GET and HEAD requests whose path no route has
+  (`fallbackIn(group, …)` those under a group's prefix, the longest prefix first); another method there is 404.
+  `app.errorPages(pages)` renders what httpserver answers itself: the 404 and the 405 (`allowValue` writes `Allow`),
+  a middleware's or handler's `Err(Status(s))` or `Err(Internal)` before its head, and a timeout's 504, with the
+  request's context. `Files` leaves a missing file to them (`Err(Status(404))`), and `Files.serve` answers false
+  for one, for a fallback that tries the files first ([docs/decisions/0001](docs/decisions/0001-unrouted-and-error-replies.md)).
+  Until CeeSafe.Web's `Exchange.restart`, a page for a failed handler closes its connection afterwards, and without
+  error pages a failure's reply drops the fields set before it.
 - **Groups.** A prefix and its middleware; groups nest. A middleware added with `useNamedIn` has a name, and
   `routeWithout(group, method, pattern, [names], handler)` adds a route that leaves those out.
 - **Middleware.** `before` runs in the order added, for the application and then for the route's group, and may

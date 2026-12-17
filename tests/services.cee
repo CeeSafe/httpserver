@@ -28,8 +28,14 @@ impl Service for Counted {
 
 fn counter() -> Result<Arc<AtomicU64>, TestFailure> => alloc(Arc<AtomicU64>.create(AtomicU64.create(0)));
 
-fn counted(starts: borrow Arc<AtomicU64>, traps: u64, returns: bool) -> Result<Box<dyn Service + Send + Share>, TestFailure> {
-    let b: Box<dyn Service + Send + Share> = alloc(Box.create(Counted { starts: starts.clone(), traps: traps, returns: returns }))?;
+fn counted(
+    starts: borrow Arc<AtomicU64>,
+    traps: u64,
+    returns: bool,
+) -> Result<Box<dyn Service + Send + Share>, TestFailure> {
+    let b: Box<dyn Service + Send + Share> = alloc(
+        Box.create(Counted { starts: starts.clone(), traps: traps, returns: returns }),
+    )?;
     return Ok(b);
 }
 
@@ -131,7 +137,9 @@ async fn aTransientServiceThatReturnsIsDone() -> Result<void, TestFailure> {
 async fn pastTheIntensityTheSupervisorGivesUp() -> Result<void, TestFailure> {
     let starts = counter()?;
     var services = Services.create(Strategy.OneForOne, Intensity { restarts: 2, withinMs: 60000 });
-    let _ = alloc(services.add("always trapping", counted(borrow starts, 0xFFFFFFFFFFFFFFFF, false)?, Restart.Permanent))?;
+    let _ = alloc(
+        services.add("always trapping", counted(borrow starts, 0xFFFFFFFFFFFFFFFF, false)?, Restart.Permanent),
+    )?;
     let events = alloc(services.watch(16))?;
     match (await supervised(borrow services, borrow starts, 100)) {
         Ok(_) => { return Err(TestFailure.create("the supervisor went on")); }

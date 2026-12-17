@@ -108,10 +108,10 @@ async fn patternsThatAreRefused() -> Result<void, TestFailure> {
     var a = routed(App<St>.create(state(), quiet()))?;
     routed(a.get("/a/{id}", named(1)?))?;
     Check.isTrue(a.get("a", named(1)?).isErr(), "refused")?;
-    Check.isTrue(a.get("/a/{id}", named(1)?).isErr(), "refused")?; // twice
-    Check.isTrue(a.post("/a/{other}", named(1)?).isErr(), "refused")?; // another name at the same place
+    Check.isTrue(a.get("/a/{id}", named(1)?).isErr(), "refused")?;       // twice
+    Check.isTrue(a.post("/a/{other}", named(1)?).isErr(), "refused")?;   // another name at the same place
     Check.isTrue(a.get("/b/{id:float}", named(1)?).isErr(), "refused")?; // an unknown kind
-    Check.isTrue(a.get("/b/{*rest}/c", named(1)?).isErr(), "refused")?; // the rest is not last
+    Check.isTrue(a.get("/b/{*rest}/c", named(1)?).isErr(), "refused")?;  // the rest is not last
     Check.isTrue(a.get("/b/{}", named(1)?).isErr(), "refused")?;
     Check.isTrue(a.get("/b/{id", named(1)?).isErr(), "refused")?;
     Check.isTrue(a.routeIn(9, Method.Get, "/x", named(1)?).isErr(), "refused")?;

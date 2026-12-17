@@ -61,7 +61,11 @@ async fn corsForListedOriginsWithCredentials() -> Result<void, TestFailure> {
         "GET /users HTTP/1.1\r\nhost: a\r\norigin: https://evil.example\r\n\r\n",
         "HTTP/1.1 200 OK\r\nvary: origin\r\ncontent-length: 2\r\n\r\nh1",
     )?;
-    await body(a, "GET /users HTTP/1.1\r\nhost: a\r\n\r\n", "HTTP/1.1 200 OK\r\nvary: origin\r\ncontent-length: 2\r\n\r\nh1")?;
+    await body(
+        a,
+        "GET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nvary: origin\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
     await body(
         a,
         "OPTIONS /users HTTP/1.1\r\nhost: a\r\norigin: https://app.example\r\naccess-control-request-method: POST\r\n\r\n",
@@ -98,7 +102,10 @@ impl Handler<St> for Cookied {
         exchange: borrow mut Exchange,
     ) -> Result<void, HandlerError> {
         exchange.header("x-frame-options", "SAMEORIGIN".bytes())?;
-        SetCookie.create("seen", "1".bytes()).withMaxAge(3600).withSecure().withSameSite(SameSite.Strict).write(exchange)?;
+        SetCookie.create(
+            "seen",
+            "1".bytes(),
+        ).withMaxAge(3600).withSecure().withSameSite(SameSite.Strict).write(exchange)?;
         let sid = Cookies.get(request, "sid") ?? "-".bytes();
         let user = ctx.value("user") ?? "-".bytes();
         exchange.setContentLength((sid.length + 1 + user.length) as u64);
@@ -269,7 +276,8 @@ async fn aRateLimitInSharedWords() -> Result<void, TestFailure> {
     for (i in 0..2) {
         let ask = "GET /x HTTP/1.1\r\nhost: a\r\n\r\n";
         let refused = if (i == 0) await served(two, ask)? else await served(one, ask)?;
-        let head = "HTTP/1.1 429 Too Many Requests\r\nratelimit-limit: 3\r\nratelimit-remaining: 0\r\nretry-after: ".bytes();
+        let head =
+            "HTTP/1.1 429 Too Many Requests\r\nratelimit-limit: 3\r\nratelimit-remaining: 0\r\nretry-after: ".bytes();
         Check.isTrue(refused.length > head.length, "a refusal")?;
         Check.equalBytes(head, refused.view()[0..head.length])?;
     }

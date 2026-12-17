@@ -138,6 +138,45 @@ fn shaped(
     return Check.equalBytes(e, response[response.length - e.length..]);
 }
 
+/// A fallback that tries the files, then answers 418 `none`.
+struct Tries {
+    files: Files<St>;
+}
+
+impl Handler<St> for Tries {
+    async fn handle(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<void, HandlerError> {
+        if (await this.files.serve(ctx, request, exchange)?) {
+            return Ok();
+        }
+        let teapot = StatusCode.of(418) ?? { return Err(HandlerError.Internal); };
+        return await exchange.send(teapot, "none".bytes());
+    }
+}
+
+/// Error pages that answer `missing <status>`.
+struct Missing {}
+
+impl ErrorPages<St> for Missing {
+    async fn render(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+        status: StatusCode,
+        cause: ErrorCause,
+    ) -> Result<void, HandlerError> {
+        return match (cause) {
+            ErrorCause.Status => await exchange.send(status, "missing file".bytes()),
+            _ => await exchange.send(status, "missing route".bytes()),
+        };
+    }
+}
+
 async fn checks(dir: StringView) -> Result<void, TestFailure> {
     let root = joined(dir, "public")?;
     var limits = Limits.defaults();
@@ -149,14 +188,32 @@ async fn checks(dir: StringView) -> Result<void, TestFailure> {
     let spa: Box<dyn Handler<St> + Send + Share> =
         alloc(Box.create(alloc(Files<St>.create(root.view(), alloc(FilesOptions.singlePage("index.html"))?))?))?;
     routed(a.get("/app/{*path}", spa))?;
+    let tries: Box<dyn Handler<St> + Send + Share> =
+        alloc(Box.create(Tries { files: alloc(Files<St>.create(root.view(), FilesOptions.defaults()))? }))?;
+    routed(a.fallback(tries))?;
+    let pages: Box<dyn ErrorPages<St> + Send + Share> = alloc(Box.create(Missing {}))?;
+    a.errorPages(pages);
 
     let script = await served(a, "GET /site/app.js HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
-    shaped(script.view(), "HTTP/1.1 200 OK\r\n", "\r\naccept-ranges: bytes\r\n", "\r\ncontent-length: 10\r\n", "\r\n\r\nlet a = 1;")?;
+    shaped(
+        script.view(),
+        "HTTP/1.1 200 OK\r\n",
+        "\r\naccept-ranges: bytes\r\n",
+        "\r\ncontent-length: 10\r\n",
+        "\r\n\r\nlet a = 1;",
+    )?;
     Check.isTrue(find(script.view(), "javascript").isSome(), "a JavaScript media type")?;
     // A directory is its index; one without an index, a missing file and a path that leaves the root are 404.
     let home = await served(a, "GET /site/ HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
     shaped(home.view(), "HTTP/1.1 200 OK\r\n", "\r\ncontent-type: text/html", "", "\r\n\r\n<p>home</p>")?;
-    for (target in ["/site/empty/", "/site/nope.css", "/site/users/42", "/site/../secret.txt", "/site/%2e%2e/secret.txt", "/site/..%2Fsecret.txt"]) {
+    for (target in [
+        "/site/empty/",
+        "/site/nope.css",
+        "/site/users/42",
+        "/site/../secret.txt",
+        "/site/%2e%2e/secret.txt",
+        "/site/..%2Fsecret.txt",
+    ]) {
         var request = Vector<u8>.create();
         alloc(request.extend("GET ".bytes()))?;
         alloc(request.extend(target.bytes()))?;
@@ -167,9 +224,21 @@ async fn checks(dir: StringView) -> Result<void, TestFailure> {
     }
     // One range (RFC 9110 §14.2).
     let part = await served(a, "GET /site/letters.txt HTTP/1.1\r\nhost: a\r\nrange: bytes=2-5\r\n\r\n".bytes())?;
-    shaped(part.view(), "HTTP/1.1 206 Partial Content\r\n", "\r\ncontent-range: bytes 2-5/26\r\n", "\r\ncontent-length: 4\r\n", "\r\n\r\ncdef")?;
+    shaped(
+        part.view(),
+        "HTTP/1.1 206 Partial Content\r\n",
+        "\r\ncontent-range: bytes 2-5/26\r\n",
+        "\r\ncontent-length: 4\r\n",
+        "\r\n\r\ncdef",
+    )?;
     let beyond = await served(a, "GET /site/letters.txt HTTP/1.1\r\nhost: a\r\nrange: bytes=40-\r\n\r\n".bytes())?;
-    shaped(beyond.view(), "HTTP/1.1 416 Range Not Satisfiable\r\n", "\r\ncontent-range: bytes */26\r\n", "", "\r\n\r\n")?;
+    shaped(
+        beyond.view(),
+        "HTTP/1.1 416 Range Not Satisfiable\r\n",
+        "\r\ncontent-range: bytes */26\r\n",
+        "",
+        "\r\n\r\n",
+    )?;
     // A conditional request with the ETag the first response gave (where the system tells a file's time).
     match (find(script.view(), "\r\netag: ")) {
         Some(at) => {
@@ -195,7 +264,13 @@ async fn checks(dir: StringView) -> Result<void, TestFailure> {
 
     // The single-page application: a route gets the page, never cached; a file gets itself; a missing file is 404.
     let route = await served(a, "GET /app/users/42 HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
-    shaped(route.view(), "HTTP/1.1 200 OK\r\n", "\r\ncontent-type: text/html", "\r\ncache-control: no-cache\r\n", "\r\n\r\n<p>home</p>")?;
+    shaped(
+        route.view(),
+        "HTTP/1.1 200 OK\r\n",
+        "\r\ncontent-type: text/html",
+        "\r\ncache-control: no-cache\r\n",
+        "\r\n\r\n<p>home</p>",
+    )?;
     let asset = await served(a, "GET /app/app.js HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
     shaped(asset.view(), "HTTP/1.1 200 OK\r\n", "", "", "\r\n\r\nlet a = 1;")?;
     Check.isTrue(find(asset.view(), "no-cache").isNull(), "a file is not marked no-cache")?;
@@ -203,6 +278,23 @@ async fn checks(dir: StringView) -> Result<void, TestFailure> {
     Check.isTrue(find(gone.view(), "HTTP/1.1 404 Not Found\r\n") == Some(0usize), "a missing file is not the page")?;
     let escape = await served(a, "GET /app/..%2Fsecret HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
     Check.isTrue(find(escape.view(), "HTTP/1.1 404 Not Found\r\n") == Some(0usize), "a refused path is not the page")?;
+    // `Files.handle`'s 404 goes to the application's error pages.
+    let paged = await served(a, "GET /site/nope.css HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
+    shaped(paged.view(), "HTTP/1.1 404 Not Found\r\n", "", "\r\ncontent-length: 12\r\n", "\r\n\r\nmissing file")?;
+    // `serve` as a fallback: a file is served, and what names none is the caller's to answer.
+    let found = await served(a, "GET /app.js HTTP/1.1\r\nhost: a\r\n\r\n".bytes())?;
+    shaped(found.view(), "HTTP/1.1 200 OK\r\n", "", "\r\ncontent-length: 10\r\n", "\r\n\r\nlet a = 1;")?;
+    for (target in ["/nope.css", "/empty/", "/..%2Fsecret.txt"]) {
+        var request = Vector<u8>.create();
+        alloc(request.extend("GET ".bytes()))?;
+        alloc(request.extend(target.bytes()))?;
+        alloc(request.extend(" HTTP/1.1\r\nhost: a\r\n\r\n".bytes()))?;
+        let none = await served(a, request.view())?;
+        shaped(none.view(), "HTTP/1.1 418 ", "", "\r\ncontent-length: 4\r\n", "\r\n\r\nnone")?;
+    }
+    // Another method on a path with no route: the error pages' 404, not the fallback.
+    let posted = await served(a, "POST /app.js HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n".bytes())?;
+    shaped(posted.view(), "HTTP/1.1 404 Not Found\r\n", "", "", "\r\n\r\nmissing route")?;
     return Ok();
 }
 
