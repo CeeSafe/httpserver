@@ -21,6 +21,9 @@ fn whenACronExpressionIsNext() -> Result<void, TestFailure> {
     // Both days given: the 13th or a Friday, the 1st, the 15th or a Wednesday.
     Check.equalU64(1700179200, nextOf("0 0 13 * fri", 1700000000, 0))?;
     Check.equalU64(1700006400, nextOf("0 0 1,15 * 3", 1700000000, 0))?;
+    // A day field that starts with `*` is open, as in Vixie cron: an odd day that is a Monday, 27 November, not
+    // the 15th (docs/decisions/0002-cron-days-and-extensions.md).
+    Check.equalU64(1701086400, nextOf("0 12 */2 * mon", 1700000000, 0))?;
     Check.equalU64(1700035500, nextOf("5/20 8-18/5 * * *", 1700000000, 0))?;
     Check.equalU64(1700352000, nextOf("0 0 * * 7", 1700000000, 0))?; // 7 is Sunday
     Check.equalU64(1704067140, nextOf("59 23 31 dec *", 1700000000, 0))?;
