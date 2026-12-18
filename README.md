@@ -39,11 +39,9 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- a `ceesafec` with CeeSafe's ADR 0390 (`TimeZone`, `Date`, `OffsetDateTime`), which no release has yet: build it
-  from CeeSafe's branch `claude/laravel-gaps-std-adrs`. 0.95.102 does not compile this branch (decision 0003). The
-  manifests still say `>=0.95.59` (`>=0.95.77` for `auth/`), since the branch's compiler calls itself 0.95.102; on
-  the release with ADR 0390 they become that version ([releases](https://github.com/CeeSafe/CeeSafe/releases), or
-  the [guide](https://ceesafe.github.io/CeeSafe/)'s installation page). And a C compiler (`cc`);
+- `ceesafec` 0.95.108 or later, which has CeeSafe's ADR 0390 (`TimeZone`, `Date`, `OffsetDateTime`); the manifests
+  ask for it ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
+  [guide](https://ceesafe.github.io/CeeSafe/)'s installation page). And a C compiler (`cc`);
 - for `compress/` only, libzstd and libbrotli (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`).
   The other packages need no C library.
 
@@ -192,8 +190,8 @@ the bus and the shared rate limit.
 ## Using it in a program
 
 In the program's `ceesafe.toml`, name this repository and CeeSafe.Web's packages at the revision this one is built
-against (the one in [ceesafe.toml](ceesafe.toml)). That revision, 5cd6ead, is on CeeSafe.Web's branch
-`claude/laravel-gaps` (Web ADRs 0033 and 0034), not yet on its main; the pin moves there once it is merged:
+against (the one in [ceesafe.toml](ceesafe.toml)). That revision, 7cf72e0, is on CeeSafe.Web's main
+(the merge of its PR #79, with Web ADRs 0033 and 0034):
 
 ```toml
 [package]
@@ -201,14 +199,14 @@ name = "myserver"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.59"
+ceesafec = ">=0.95.108"
 polls = true              # the bound on a request that computes without waiting (below)
 
 [dependencies]
 httpserver = { git = "https://github.com/CeeSafe/httpserver.git", rev = "<a commit of this repository>" }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "5cd6ead", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "5cd6ead", dir = "packages/web_transport" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "5cd6ead", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0", dir = "packages/web_transport" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0", dir = "packages/web_http" }
 ```
 
 The other packages are directories of this repository: add `dir`, as in
@@ -252,8 +250,8 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   for one, for a fallback that tries the files first ([docs/decisions/0001](docs/decisions/0001-unrouted-and-error-replies.md)).
   With or without pages, httpserver answers a failure before the head through `Exchange.restart`: what the handler
   wrote and the representation fields go, `Set-Cookie`, `Vary` and the other fields stay, the application's `after`
-  runs, and the connection is kept (a 500 closes it, as before). `Exchange.restart` comes from CeeSafe.Web's branch
-  `claude/laravel-gaps` (5cd6ead, Web ADR 0034), not yet merged: the pin moves to its main once it is.
+  runs, and the connection is kept (a 500 closes it, as before). `Exchange.restart` comes from CeeSafe.Web's Web ADR 0034,
+  on its main since 7cf72e0.
 - **Groups.** A prefix and its middleware; groups nest. A middleware added with `useNamedIn` has a name, and
   `routeWithout(group, method, pattern, [names], handler)` adds a route that leaves those out.
 - **Middleware.** `before` runs in the order added, for the application and then for the route's group, and may

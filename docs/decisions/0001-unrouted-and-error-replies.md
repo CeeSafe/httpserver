@@ -5,8 +5,8 @@
   representation fields and `cache-control`/`expires`; (3) a timeout's 504 goes through the hook, under a second bound
   of the same length; (4) one hook per application; (5) CeeSafe.Web is asked for `Exchange.restart`. Proposed the same
   day. Implemented in full (§7): §2.1, §2.2 and §2.4 first, then §2.3 once CeeSafe.Web's Web ADR 0034 (accepted and
-  implemented 2026-12-17) gave `Exchange.restart`. **To move:** the CeeSafe.Web pin, 5cd6ead on CeeSafe.Web's branch
-  `claude/laravel-gaps`, not yet merged; it moves to CeeSafe.Web's main once that branch is merged.
+  implemented 2026-12-17) gave `Exchange.restart`. **Moved:** the CeeSafe.Web pin, once 5cd6ead on CeeSafe.Web's
+  branch `claude/laravel-gaps`, is 7cf72e0 on CeeSafe.Web's main since that branch merged (its PR #79).
 - **Scope:** `src/app.cee` (`App`), `src/handler.cee` (a new interface), `static/src/files.cee` (`Files`),
   `vite/src/frontend.cee` (its reserved-prefix 404). CeeSafe.Web's `web_http` `Exchange` (one method, its own Web ADR).
 
@@ -233,9 +233,9 @@ In `tests/app.cee` (and `static/tests/files.cee`), over the mock connection as t
 §2.1, §2.2 and §2.4 came first, without §2.3; §2.3 followed the same day, on CeeSafe.Web's `Exchange.restart` (Web
 ADR 0034, as §2.3.1 asked, also with `ResponseHead.removeNamed` public).
 
-- **CeeSafe.Web's pin.** Every manifest of this repository names CeeSafe.Web at 5cd6ead, the head of its branch
-  `claude/laravel-gaps` (Web ADRs 0033 and 0034), which is not merged yet. Once it is, the pins move to the merge on
-  CeeSafe.Web's main, and `ceesafec fetch` rewrites the locks.
+- **CeeSafe.Web's pin.** Every manifest of this repository names CeeSafe.Web at 7cf72e0, the merge on CeeSafe.Web's
+  main of its branch `claude/laravel-gaps` (Web ADRs 0033 and 0034, PR #79); it was 5cd6ead, that branch's head,
+  until the merge.
 - **§2.3.** `App.answered` takes a route's `Err(Status(s))`, `Err(Internal)` and the timeout's 504 while no head was
   sent: `restart`, then the error pages, or the plain reply (`send(status, "")`) without pages or when they fail. The
   application's `after` runs for it, `Set-Cookie`, `Vary` and the other fields stay, and what the handler wrote and
