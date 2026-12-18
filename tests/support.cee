@@ -149,7 +149,11 @@ fn quiet() -> Limits {
 }
 
 /// Serves `text` on one mock connection with `app` and returns what was written.
-async fn served(app: borrow App<St>, text: StringView) -> Result<Vector<u8>, TestFailure> {
+async fn served(app: borrow App<St>, text: StringView) -> Result<Vector<u8>, TestFailure> =>
+    await servedFrom(app, text, null);
+
+/// `served`, on a connection from `peer`.
+async fn servedFrom(app: borrow App<St>, text: StringView, peer: SocketAddress?) -> Result<Vector<u8>, TestFailure> {
     var conn = match (MockTransport.create(text.bytes())) {
         Ok(m) => m,
         Err(_) => { return Err(TestFailure.create("a mock")); },
@@ -158,7 +162,7 @@ async fn served(app: borrow App<St>, text: StringView) -> Result<Vector<u8>, Tes
         Ok(d) => d,
         Err(_) => { return Err(TestFailure.create("a drain")); },
     };
-    let ctx = ConnectionContext.acceptedNow(1, drain);
+    let ctx = ConnectionContext.acceptedNow(1, drain).withAddresses(peer, null);
     match (await web_http1.serve(mut conn, ctx, app, app.limits())) {
         Ok() => {}
         Err(e) => { return Err(TestFailure.create(NetErrors.describe(e))); }

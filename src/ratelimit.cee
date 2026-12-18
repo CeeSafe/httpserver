@@ -4,7 +4,8 @@
 // that fall on the same place share a counter until its window ends (a table several times the number of clients
 // active in one window makes that rare). `create`'s table is one process's: under the supervisor each worker counts
 // for itself, so with n workers a client may make up to n times the limit. `shared`'s is `SharedWords` that every
-// worker counts in, one word a counter, changed by compare-and-swap.
+// worker counts in, one word a counter, changed by compare-and-swap. `behindProxy` counts a request a reverse proxy on
+// the same machine passed on by the client's address that the proxy added to `X-Forwarded-For`.
 import web_core;
 import web_http;
 
@@ -23,6 +24,8 @@ public struct RateLimit {
     private table: Mutex<Vector<Counter>>;
     /// The workers' common counters, if the limit is shared.
     private common: SharedWords?;
+    /// Whether a request from this machine is counted by the last address of its `X-Forwarded-For`.
+    private proxied: bool;
 
     /// `places` counters (rounded up to a power of two, at least 64).
     public fn create(limit: u32, windowMs: u64, places: usize) -> Result<RateLimit, AllocError> {
@@ -39,7 +42,20 @@ public struct RateLimit {
             windowMs: windowMs,
             table: Mutex<Vector<Counter>>.create(counters)?,
             common: null,
+            proxied: false,
         });
+    }
+
+    /// The same limit for a server behind a reverse proxy on this machine, which adds each client's address at the
+    /// end of `X-Forwarded-For` (Caddy, nginx's `$proxy_add_x_forwarded_for`, CosmoProxy): a request whose
+    /// connection comes from a loopback address is counted by that last address, any other by its own. Only the
+    /// last is believed: the ones before it are what the client sent. Without the header, or with one that is not an
+    /// address, the request is counted by its connection's address. The server must not be reachable by others
+    /// through a loopback address, such as another program of the machine that forwards for them without the header.
+    public fn behindProxy(this) -> RateLimit {
+        var r = this;
+        r.proxied = true;
+        return r;
     }
 
     /// The same limit counted by every worker of a supervisor together, in `words` (`Supervisor.words`; a word a
@@ -98,6 +114,45 @@ public struct RateLimit {
     }
 }
 
+impl RateLimit {
+    /// The key a request is counted by: its connection's address, or behind a proxy the address the proxy added.
+    fn clientKey(borrow this, peer: SocketAddress?, request: borrow Request) -> u64 {
+        let local = match (peer) {
+            Some(a) => a.isLoopback(),
+            null => false,
+        };
+        if (!this.proxied || !local) {
+            return addressKey(peer);
+        }
+        let fields = request.headers();
+        var found: SocketAddress? = null;
+        var seen = false;
+        for (i in 0..fields.count()) {
+            if (!Ascii.equalsIgnoringCase(fields.nameBytes(i), "x-forwarded-for")) {
+                continue;
+            }
+            // The last field's last element: a proxy that adds a field rather than extending one adds it last.
+            seen = true;
+            let value = fields.value(i);
+            var start: usize = 0;
+            for (j in 0..value.length) {
+                if (value[j] == 44) {
+                    start = j + 1;
+                }
+            }
+            let text = (StringView.fromUtf8(value[start..]) ?? "").trim();
+            found = SocketAddresses.parseIp(text, 0);
+        }
+        if (!seen) {
+            return addressKey(peer);
+        }
+        return match (found) {
+            Some(a) => addressKey(Some(a)),
+            null => addressKey(peer),
+        };
+    }
+}
+
 /// A client address as a number (FNV-1a over its bytes; the port is left out).
 fn addressKey(address: SocketAddress?) -> u64 {
     var h: u64 = 14695981039346656037;
@@ -124,7 +179,10 @@ impl<S: Send + Share> Middleware<S> for RateLimit {
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<Flow, HandlerError> {
-        let (count, leftMs) = this.hit(addressKey(ctx.connection().peerAddress()), Clock.monotonicNanos() / 1000000);
+        let (count, leftMs) = this.hit(
+            this.clientKey(ctx.connection().peerAddress(), request),
+            Clock.monotonicNanos() / 1000000,
+        );
         var text = [0u8; 20];
         var w = TextWriter.create(mut text[..]);
         w.decimal(this.limit as u64);
