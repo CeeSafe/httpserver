@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  CEESAFE_VERSION: v0.95.82 # the release the packages were last tested with and are formatted by; their manifests ask for 0.95.59 or later (auth/, for ceetls: 0.95.77)
+  CEESAFE_VERSION: v0.95.108 # the release the packages were last tested with and are formatted by; their manifests ask for 0.95.108 or later (ADR 0390's time zones, for cronIn)
 
 jobs:
   test:

@@ -231,7 +231,7 @@ impl<S: Send + Share> Handler<S> for DevPages<S> {
         exchange: borrow mut Exchange,
     ) -> Result<void, HandlerError> {
         if (this.reserved.get().holds(request.path().bytes())) {
-            return await exchange.send(Status.notFound(), "".bytes());
+            return Err(HandlerError.Status(Status.notFound())); // the application's error pages, or an empty 404
         }
         return await this.proxy.handle(request, exchange, ctx.connection());
     }
@@ -252,7 +252,7 @@ impl<S: Send + Share> Handler<S> for BuiltPages<S> {
     ) -> Result<void, HandlerError> {
         let path = request.path().bytes();
         if (this.reserved.get().holds(path)) {
-            return await exchange.send(Status.notFound(), "".bytes());
+            return Err(HandlerError.Status(Status.notFound())); // the application's error pages, or an empty 404
         }
         // The page names the current build's assets, so it is never used stale: `/` as well as the fallback, which
         // `Files` marks itself.

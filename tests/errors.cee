@@ -1,0 +1,348 @@
+// Decision 0001: fallbacks (`fallback`, `fallbackIn`, `fallbackWithout`) and the error pages (`errorPages`) for the
+// 404, the 405, a failed middleware or handler, and a timeout. The expected responses are written out by hand.
+import web_core;
+import web_http;
+
+/// The error pages: `<status> <cause>[ <who>]` as text, `Allow` for a 405. `mode` 1 fails, 2 sends nothing.
+struct Pages {
+    mode: u8;
+    calls: Arc<AtomicU64>;
+}
+
+fn causeName(cause: ErrorCause) -> StringView => match (cause) {
+    ErrorCause.NotFound => "NotFound",
+    ErrorCause.MethodNotAllowed(_) => "MethodNotAllowed",
+    ErrorCause.Status => "Status",
+    ErrorCause.Internal => "Internal",
+    ErrorCause.TimedOut => "TimedOut",
+};
+
+impl ErrorPages<St> for Pages {
+    async fn render(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+        status: StatusCode,
+        cause: ErrorCause,
+    ) -> Result<void, HandlerError> {
+        let calls = this.calls.get();
+        calls.store(calls.load() + 1);
+        if (this.mode == 1) {
+            return Err(HandlerError.Internal);
+        }
+        if (this.mode == 2) {
+            return Ok();
+        }
+        var body = Vector<u8>.create();
+        var digits = [0u8; 3];
+        let code = status.code();
+        digits[0] = truncate<u8>(48 + code / 100);
+        digits[1] = truncate<u8>(48 + code / 10 % 10);
+        digits[2] = truncate<u8>(48 + code % 10);
+        pageGrown(body.extend(digits[..]))?;
+        pageGrown(body.push(32))?;
+        pageGrown(body.extend(causeName(cause).bytes()))?;
+        match (ctx.value("who")) {
+            Some(who) => {
+                pageGrown(body.push(32))?;
+                pageGrown(body.extend(who))?;
+            }
+            null => {}
+        }
+        match (cause) {
+            ErrorCause.MethodNotAllowed(mask) => {
+                var allow = Vector<u8>.create();
+                pageGrown(allowValue(mask, mut allow))?;
+                exchange.header("allow", allow.view())?;
+            }
+            _ => {}
+        }
+        exchange.header("content-type", "text/plain".bytes())?;
+        return await exchange.send(status, body.view());
+    }
+}
+
+fn pageGrown(r: Result<void, AllocError>) -> Result<void, HandlerError> => r.mapErr((e) => HandlerError.Internal);
+
+fn pages(mode: u8, calls: Arc<AtomicU64>) -> Result<Box<dyn ErrorPages<St> + Send + Share>, TestFailure> {
+    let p: Box<dyn ErrorPages<St> + Send + Share> = alloc(Box.create(Pages { mode: mode, calls: calls }))?;
+    return Ok(p);
+}
+
+/// Sets `x-h`, `set-cookie` and `vary`, which an error reply keeps, and `content-type` and `cache-control`, which it
+/// drops, writes `partial` (buffered, not sent), then fails: `Internal` for 0, else `Status(code)`.
+struct Fails {
+    code: u16;
+}
+
+impl Handler<St> for Fails {
+    async fn handle(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<void, HandlerError> {
+        exchange.header("x-h", "1".bytes())?;
+        exchange.header("set-cookie", "s=1".bytes())?;
+        exchange.header("vary", "accept".bytes())?;
+        exchange.header("content-type", "text/html".bytes())?;
+        exchange.header("cache-control", "max-age=60".bytes())?;
+        await exchange.write("partial".bytes())?;
+        if (this.code == 0) {
+            return Err(HandlerError.Internal);
+        }
+        let status = StatusCode.of(this.code) ?? { return Err(HandlerError.Internal); };
+        return Err(HandlerError.Status(status));
+    }
+}
+
+fn fails(code: u16) -> Result<Box<dyn Handler<St> + Send + Share>, TestFailure> {
+    let h: Box<dyn Handler<St> + Send + Share> = alloc(Box.create(Fails { code: code }))?;
+    return Ok(h);
+}
+
+/// Leaves `"who": "ann"`, and fails with 429 for a request with `x-fail`.
+struct Who {}
+
+impl Middleware<St> for Who {
+    async fn before(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<Flow, HandlerError> {
+        if (!ctx.put("who", "ann".bytes())) {
+            return Err(HandlerError.Internal);
+        }
+        if (request.headers().getNamed("x-fail").isSome()) {
+            let status = StatusCode.of(429) ?? { return Err(HandlerError.Internal); };
+            return Err(HandlerError.Status(status));
+        }
+        return Ok(Flow.Continue);
+    }
+
+    async fn after(borrow this, request: borrow Request, head: borrow mut ResponseHead) -> Result<void, HandlerError> =>
+        Ok();
+}
+
+fn who() -> Result<Box<dyn Middleware<St> + Send + Share>, TestFailure> {
+    let m: Box<dyn Middleware<St> + Send + Share> = alloc(Box.create(Who {}))?;
+    return Ok(m);
+}
+
+@test
+async fn fallbacksTakeWhatNoRouteHas() -> Result<void, TestFailure> {
+    var a = routed(App<St>.create(state(), quiet()))?;
+    routed(a.use(mark(1)?))?;
+    let api = routed(a.group("/api"))?;
+    let m2 = routed(a.useNamedIn(api, mark(2)?))?;
+    routed(a.get("/users", named(1)?))?;
+    routed(a.post("/form", named(2)?))?;
+    routed(a.routeIn(api, Method.Get, "/items", named(3)?))?;
+    routed(a.fallback(named(7)?))?;
+    routed(a.fallbackIn(api, named(8)?))?;
+    await body(
+        a,
+        "GET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    // The application's fallback, behind its middleware; HEAD through GET.
+    await body(
+        a,
+        "GET /nope HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh7",
+    )?;
+    await body(
+        a,
+        "HEAD /a/b/c HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\n",
+    )?;
+    // The longest prefix that holds the path: the group's, behind its middleware too; `/apix` is not under `/api`.
+    a.state().befores.store(0);
+    await body(
+        a,
+        "GET /api/nope HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-b2: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh8",
+    )?;
+    Check.equalU64(12, a.state().befores.load())?;
+    await body(
+        a,
+        "GET /api HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-b2: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh8",
+    )?;
+    await body(
+        a,
+        "GET /apix HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh7",
+    )?;
+    // Another method: 404 without the fallback's group's middleware.
+    a.state().befores.store(0);
+    await body(
+        a,
+        "POST /api/nope HTTP/1.1\r\nhost: a\r\ncontent-length: 0\r\n\r\n",
+        "HTTP/1.1 404 Not Found\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\n",
+    )?;
+    Check.equalU64(1, a.state().befores.load())?;
+    // A path with routes, none for the method: 405, not the fallback.
+    await body(
+        a,
+        "GET /form HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 405 Method Not Allowed\r\nx-b1: 1\r\nallow: POST, OPTIONS\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\n",
+    )?;
+    // A second fallback for a group replaces the first, here without the group's middleware.
+    routed(a.fallback(named(9)?))?;
+    await body(
+        a,
+        "GET /nope HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh9",
+    )?;
+    let second = [m2];
+    routed(a.fallbackWithout(api, second[..], named(6)?))?;
+    await body(
+        a,
+        "GET /api/x HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh6",
+    )?;
+    Check.isTrue(a.fallbackIn(42, named(5)?).isErr(), "no such group")?;
+    return Ok();
+}
+
+/// An application with error pages of `mode`: `GET /users`, a handler that fails with 403 at `/forbid` and with
+/// `Internal` at `/broken`, one that waits a second at `/slow` (the timeout is 50 ms), and one that writes `soon `
+/// before it waits at `/started`, and flushes it at `/flushed`.
+fn withPages(mode: u8, calls: Arc<AtomicU64>) -> Result<App<St>, TestFailure> {
+    var a = routed(App<St>.create(state(), quiet()))?;
+    routed(a.use(mark(1)?))?;
+    routed(a.use(who()?))?;
+    routed(a.get("/users", named(1)?))?;
+    routed(a.get("/forbid", fails(403)?))?;
+    routed(a.get("/broken", fails(0)?))?;
+    routed(a.get("/slow", slow(1000, false, false)?))?;
+    routed(a.get("/started", slow(1000, true, false)?))?;
+    routed(a.get("/flushed", slow(1000, true, true)?))?;
+    a.timeout(50);
+    a.errorPages(pages(mode, calls)?);
+    return Ok(a);
+}
+
+@test
+async fn errorPagesAnswerWhatHttpserverAnswers() -> Result<void, TestFailure> {
+    let calls = alloc(Arc<AtomicU64>.create(AtomicU64.create(0)))?;
+    let a = withPages(0, calls.clone())?;
+    // 404 and 405 after the application's middleware, with what they left; `after` too.
+    await body(
+        a,
+        "GET /nope HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 404 Not Found\r\nx-b1: 1\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 16\r\n\r\n404 NotFound ann",
+    )?;
+    await body(
+        a,
+        "DELETE /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 405 Method Not Allowed\r\nx-b1: 1\r\nallow: GET, HEAD, OPTIONS\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 24\r\n\r\n405 MethodNotAllowed ann",
+    )?;
+    // OPTIONS is not an error.
+    await body(
+        a,
+        "OPTIONS /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 204 No Content\r\nx-b1: 1\r\nallow: GET, HEAD, OPTIONS\r\nx-a1: 1\r\n\r\n",
+    )?;
+    await body(a, "OPTIONS * HTTP/1.1\r\nhost: a\r\n\r\n", "HTTP/1.1 204 No Content\r\nx-b1: 1\r\nx-a1: 1\r\n\r\n")?;
+    Check.equalU64(2, calls.get().load())?;
+    // A handler's failures, from a restarted response (decision 0001 §2.3): what it wrote and its representation
+    // fields go, `x-h`, `set-cookie` and `vary` stay, and the connection serves the next request.
+    await body(
+        a,
+        "GET /forbid HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 403 Forbidden\r\nx-b1: 1\r\nx-h: 1\r\nset-cookie: s=1\r\nvary: accept\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 14\r\n\r\n403 Status annHTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    // A 500 closes the connection after it, as the driver's own does.
+    await body(
+        a,
+        "GET /broken HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 500 Internal Server Error\r\nx-b1: 1\r\nx-h: 1\r\nset-cookie: s=1\r\nvary: accept\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 16\r\nconnection: close\r\n\r\n500 Internal ann",
+    )?;
+    // A middleware's.
+    await body(
+        a,
+        "GET /users HTTP/1.1\r\nhost: a\r\nx-fail: 1\r\n\r\n",
+        "HTTP/1.1 429 Too Many Requests\r\nx-b1: 1\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 14\r\n\r\n429 Status ann",
+    )?;
+    // The time up.
+    await body(
+        a,
+        "GET /slow HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 504 Gateway Timeout\r\nx-b1: 1\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 16\r\n\r\n504 TimedOut ann",
+    )?;
+    // A handler that had begun its body (`soon `, with its own length, still in the buffer) when its time was up:
+    // the page replaces it, and the connection goes on.
+    await body(
+        a,
+        "GET /started HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 504 Gateway Timeout\r\nx-b1: 1\r\ncontent-type: text/plain\r\nx-a1: 1\r\ncontent-length: 16\r\n\r\n504 TimedOut annHTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    // One whose head had left (`flush`): no page, the connection closes, the response cut short.
+    let flushed = await wrote(a, "GET /flushed HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n")?;
+    Check.equalBytes("HTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 9\r\n\r\nsoon ".bytes(), flushed.view())?;
+    Check.equalU64(7, calls.get().load())?;
+    return Ok();
+}
+
+@test
+async fn errorPagesThatFailLeaveThePlainReply() -> Result<void, TestFailure> {
+    let calls = alloc(Arc<AtomicU64>.create(AtomicU64.create(0)))?;
+    let failing = withPages(1, calls.clone())?;
+    await body(
+        failing,
+        "GET /nope HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 404 Not Found\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\n",
+    )?;
+    await body(
+        failing,
+        "GET /forbid HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 403 Forbidden\r\nx-b1: 1\r\nx-h: 1\r\nset-cookie: s=1\r\nvary: accept\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\nHTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    Check.equalU64(2, calls.get().load())?;
+    let silent = withPages(2, calls.clone())?;
+    await body(
+        silent,
+        "GET /broken HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 500 Internal Server Error\r\nx-b1: 1\r\nx-h: 1\r\nset-cookie: s=1\r\nvary: accept\r\nx-a1: 1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+    )?;
+    Check.equalU64(3, calls.get().load())?;
+    return Ok();
+}
+
+@test
+async fn errorRepliesKeepTheirFields() -> Result<void, TestFailure> {
+    // No error pages: httpserver's plain reply, through `Exchange.restart` too (decision 0001 §2.3).
+    var a = routed(App<St>.create(state(), quiet()))?;
+    routed(a.use(mark(1)?))?;
+    routed(a.use(who()?))?;
+    routed(a.get("/users", named(1)?))?;
+    routed(a.get("/forbid", fails(403)?))?;
+    routed(a.get("/broken", fails(0)?))?;
+    routed(a.get("/started", slow(1000, true, false)?))?;
+    a.timeout(50);
+    await body(
+        a,
+        "GET /forbid HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 403 Forbidden\r\nx-b1: 1\r\nx-h: 1\r\nset-cookie: s=1\r\nvary: accept\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\nHTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    await body(
+        a,
+        "GET /broken HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 500 Internal Server Error\r\nx-b1: 1\r\nx-h: 1\r\nset-cookie: s=1\r\nvary: accept\r\nx-a1: 1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+    )?;
+    await body(
+        a,
+        "GET /users HTTP/1.1\r\nhost: a\r\nx-fail: 1\r\n\r\n",
+        "HTTP/1.1 429 Too Many Requests\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\n",
+    )?;
+    await body(
+        a,
+        "GET /started HTTP/1.1\r\nhost: a\r\n\r\nGET /users HTTP/1.1\r\nhost: a\r\n\r\n",
+        "HTTP/1.1 504 Gateway Timeout\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 0\r\n\r\nHTTP/1.1 200 OK\r\nx-b1: 1\r\nx-a1: 1\r\ncontent-length: 2\r\n\r\nh1",
+    )?;
+    return Ok();
+}

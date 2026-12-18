@@ -7,11 +7,11 @@ fn heard(port: borrow mut BusPort) -> Result<Vector<u8>, TestFailure> {
     var out = Vector<u8>.create();
     match (port.poll(mut payload)) {
         Some(m) => {
-            let ok = putDecimal(mut out, m.from as u64)
-                && put(mut out, ":".bytes())
-                && putDecimal(mut out, m.topic as u64)
-                && put(mut out, ":".bytes())
-                && put(mut out, payload.view());
+            let ok = putDecimal(mut out, m.from as u64) &&
+                put(mut out, ":".bytes()) &&
+                putDecimal(mut out, m.topic as u64) &&
+                put(mut out, ":".bytes()) &&
+                put(mut out, payload.view());
             Check.isTrue(ok, "memory")?;
         }
         null => { Check.isTrue(put(mut out, "-".bytes()), "memory")?; }

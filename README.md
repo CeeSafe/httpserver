@@ -39,8 +39,9 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- `ceesafec` 0.95.59 or later, 0.95.77 or later for `auth/` ([releases](https://github.com/CeeSafe/CeeSafe/releases),
-  or the [guide](https://ceesafe.github.io/CeeSafe/)'s installation page) and a C compiler (`cc`);
+- `ceesafec` 0.95.108 or later, which has CeeSafe's ADR 0390 (`TimeZone`, `Date`, `OffsetDateTime`); the manifests
+  ask for it ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
+  [guide](https://ceesafe.github.io/CeeSafe/)'s installation page). And a C compiler (`cc`);
 - for `compress/` only, libzstd and libbrotli (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`).
   The other packages need no C library.
 
@@ -189,7 +190,8 @@ the bus and the shared rate limit.
 ## Using it in a program
 
 In the program's `ceesafe.toml`, name this repository and CeeSafe.Web's packages at the revision this one is built
-against (the one in [ceesafe.toml](ceesafe.toml)):
+against (the one in [ceesafe.toml](ceesafe.toml)). That revision, 7cf72e0, is on CeeSafe.Web's main
+(the merge of its PR #79, with Web ADRs 0033 and 0034):
 
 ```toml
 [package]
@@ -197,19 +199,22 @@ name = "myserver"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.59"
+ceesafec = ">=0.95.108"
 polls = true              # the bound on a request that computes without waiting (below)
 
 [dependencies]
 httpserver = { git = "https://github.com/CeeSafe/httpserver.git", rev = "<a commit of this repository>" }
-web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "ceb684c", dir = "packages/web_core" }
-web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "ceb684c", dir = "packages/web_transport" }
-web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "ceb684c", dir = "packages/web_http" }
+web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0", dir = "packages/web_core" }
+web_transport = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0", dir = "packages/web_transport" }
+web_http = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0", dir = "packages/web_http" }
 ```
 
 The other packages are directories of this repository: add `dir`, as in
 `httpserver_ws = { git = "https://github.com/CeeSafe/httpserver.git", rev = "…", dir = "ws" }`. Run `ceesafec fetch`
 once to resolve them and write `ceesafe.lock`, then `ceesafec build`.
+
+Beside a framework with types of the same names (a `Router`, a `Health`), import httpserver's names one by one
+(`import httpserver.App;`) or write them qualified (`httpserver.Router`) rather than `import httpserver;`.
 
 For TLS, give `app.run` `web_tls`'s acceptor in place of `PlainAcceptor {}` (HTTP/2 is then chosen by ALPN); for
 HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web's packages.
@@ -224,7 +229,7 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
 | `ws/` | `httpserver_ws` | A WebSocket hub: sessions, groups, broadcast, delivery across workers over the bus | none |
 | `compress/` | `httpserver_compress` | Zstandard and Brotli responses by what the request accepts | libzstd, libbrotli |
 | `otel/` | `httpserver_otel` | Traced requests as spans, exported to a collector as OTLP/JSON | none |
-| `vite/` | `httpserver_vite` | A Vite+ (Vite) frontend on the API's origin, so no CORS: `vp dev` behind a proxy with its HMR WebSocket in development, the built files when built | none |
+| `vite/` | `httpserver_vite` | A Vite+ (Vite) frontend on the API's origin, so no CORS: `vp dev` behind a proxy with its HMR WebSocket in development, the built files when built; and the manifest's tags for a server-rendered page (`ViteAssets`) | none |
 | `bench/` | `bench` | The benchmark server: a whole program | as `compress/` |
 | `examples/hello/` | `hello` | The quick start's program | none |
 | `examples/shop/` | `shop` | A route group behind an API-key middleware: [docs/from-elixir.md](docs/from-elixir.md)'s example | none |
@@ -237,7 +242,18 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   Literal text wins over a parameter with a kind, that over a plain parameter, that over the rest of the path. Routes
   without a parameter are found in a hash table, the others in a tree over the path's segments. A path with routes
   but none for the method is 405 with `Allow`; OPTIONS is 204 with `Allow`; HEAD goes through GET.
-- **Groups.** A prefix and its middleware; groups nest.
+- **Fallbacks and error pages.** `app.fallback(handler)` takes the GET and HEAD requests whose path no route has
+  (`fallbackIn(group, …)` those under a group's prefix, the longest prefix first); another method there is 404.
+  `app.errorPages(pages)` renders what httpserver answers itself: the 404 and the 405 (`allowValue` writes `Allow`),
+  a middleware's or handler's `Err(Status(s))` or `Err(Internal)` before its head, and a timeout's 504, with the
+  request's context. `Files` leaves a missing file to them (`Err(Status(404))`), and `Files.serve` answers false
+  for one, for a fallback that tries the files first ([docs/decisions/0001](docs/decisions/0001-unrouted-and-error-replies.md)).
+  With or without pages, httpserver answers a failure before the head through `Exchange.restart`: what the handler
+  wrote and the representation fields go, `Set-Cookie`, `Vary` and the other fields stay, the application's `after`
+  runs, and the connection is kept (a 500 closes it, as before). `Exchange.restart` comes from CeeSafe.Web's Web ADR 0034,
+  on its main since 7cf72e0.
+- **Groups.** A prefix and its middleware; groups nest. A middleware added with `useNamedIn` has a name, and
+  `routeWithout(group, method, pattern, [names], handler)` adds a route that leaves those out.
 - **Middleware.** `before` runs in the order added, for the application and then for the route's group, and may
   answer itself; the application's `after` runs in reverse order just before the head is sent.
 - **Stock middleware.** Each is written once for every application state (`impl<S: Send + Share> Middleware<S> for
@@ -248,6 +264,8 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   in a table of fixed size, 429 with `Retry-After`; `RateLimit.shared` counts in `SharedWords`, so the supervisor's
   workers enforce one limit together).
 - **What middleware leaves for the handler.** `ctx.put("user", …)` in a middleware, `ctx.value("user")` after it.
+  A body is read once: `Body.load(ctx, exchange, limit)` reads it into the context, where a middleware and the handler
+  both find it (`ctx.body()`), and `ctx.keepBody(bytes)` keeps one a middleware read its own way.
 - **Cookies.** `Cookies.get(request, name)` and `SetCookie` (path, domain, max age, `Secure`, `HttpOnly`,
   `SameSite`).
 - **Health.** `Health.answer`: 200, or 503 once the server drains.
@@ -302,8 +320,14 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   `forget(target)` and `clear()` drop what changed. The key is the target and the request fields named with
   `varyBy` (`accept-language`), which the responses list in `Vary`: do not keep what depends on who asks. Each
   worker keeps its own.
-- **Scheduled jobs.** `Scheduler` runs a `Job` by a cron expression (`0 9 * * mon-fri`, `*/15 * * * *`, `@daily`;
-  on UTC, the system's time zone with its daylight saving, or a fixed offset) or every so many seconds. An
+- **Scheduled jobs.** `Scheduler` runs a `Job` by a cron expression (`0 9 * * mon-fri`, `*/15 * * * *`, `@daily`,
+  `L`, `LW`, `15W`, `5L`, `mon#2`; on UTC, the system's time zone with its daylight saving, or a fixed offset) or every
+  so many seconds. `Zone` is lib/std's `TimeZone`, and any `TimeZone` will do: `cron.nextIn(after, zone)`,
+  `cron.dueIn(at, zone)`, and `scheduler.cronIn(expression, zone, job)` for a job on a clock of its own, a tz
+  database's zone included, whose `offsetAt` must not block (checked when it compiles)
+  ([docs/decisions/0003](docs/decisions/0003-civil-time-and-zones.md); it needs a compiler with ADR 0390, above). The two day fields are joined as Vixie cron does (`*/2` is open); `Cron.parseWith` with
+  `DayRule.WholeField` joins them as Laravel does, and `Scheduler.cronParsed` takes the result
+  ([docs/decisions/0002](docs/decisions/0002-cron-days-and-extensions.md)). An
   expression is parsed once into bit sets and asked for its next time, so an idle scheduler does one comparison a
   job each second. Jobs run one at a time on the server's event loop; one that is late runs once, not once for each
   time it missed. `jobs.run` is raced against the server as `tend` is, and stops running jobs when the drain
@@ -339,6 +363,12 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   - Built (`vp build`): `frontend/dist`, through `httpserver_static`. `assets/`, whose names carry their content's
     hash, is cached for a year as immutable; the page, at `/` and for the frontend's own routes (`/about`), is never
     cached, since it names the current build's assets.
+- **Vite's tags for a server-rendered page** (`vite/`, `ViteAssets`): Laravel's `@vite(...)` for a page the server
+  writes itself. `ViteAssets.inPublic("public")` reads `laravel-vite-plugin`'s hot file and the build's manifest
+  (`build/.vite/manifest.json` or `build/manifest.json`, with CeeSafeLibs' `json`): `tags(entries, out)` writes the
+  stylesheets, the `modulepreload`s of imported chunks and the scripts, with `integrity` and a CSP `nonce`, or the dev
+  server's client and entries while it runs; `reactRefresh`, `asset` and `version` (a hash of the manifest, for
+  Inertia) beside it. Files are read with `AsyncFiles`; `preload()` keeps the manifest for production.
 - **WebSockets** (`ws/`): a `Hub` keeps the sessions of a process. A session joins (`hub.join(sender)`), enters
   groups (`membership.enter("room")`), and the hub sends to all (`broadcast`), to a group (`toGroup`) or to one
   session (`to`). A session that does not read is not waited for: what it missed is counted. Under the supervisor,
@@ -472,9 +502,9 @@ declares from C is `setrlimit`, for `memoryBytes`.
 Of CosmoApiServer, nothing that was planned. Spans go to a collector over plain HTTP only (TLS through an agent),
 and a span is named by its method, not its route's pattern. Not planned: reflection controllers and
 dependency injection (handlers are structs), Razor and Blazor, SignalR's wire protocol; gRPC and OpenAPI unless asked
-for. Of the front-end helpers, `httpserver_vite` has the dev server, the proxy and the built files; not CosmoApiServer's
-`ViteFrontendMiddleware`, which writes the page itself from the build's manifest with a CSP nonce and server-rendered
-HTML, since a Vite application's own `index.html` already names its assets.
+for. Of the front-end helpers, `httpserver_vite` has the dev server, the proxy, the built files and the manifest's
+tags (`ViteAssets`); not CosmoApiServer's `ViteFrontendMiddleware`, which writes the whole page itself, since a Vite
+application's own `index.html` already names its assets and a server-rendered page can call `ViteAssets.tags`.
 
 ## Compared with Elixir
 
@@ -662,6 +692,8 @@ h2load --h1 -c 64 -t 4 -D 8 http://127.0.0.1:8090/small
 The layout: each package has `ceesafe.toml`, `src/` and `tests/`; `tools/` has the checks that need several
 processes or a client written from the RFC, in Python with nothing to install. [AGENTS.md](AGENTS.md) is for coding
 agents: the commands, and the mistakes that code written from another language's habits makes in CeeSafe.
+A change to the public API, or to what documented behaviour means, is written first as a decision in
+[docs/decisions/](docs/decisions/README.md) and implemented once the owner accepts it.
 
 
 ```sh

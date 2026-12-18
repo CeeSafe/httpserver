@@ -1,0 +1,488 @@
+// The `<script>` and `<link>` tags a server-rendered page writes for its Vite assets (docs/decisions/0005), as
+// Laravel's `@vite(...)` and Laravel for Rust's `laravel-vite-rust` write them. While Vite's dev server runs,
+// `laravel-vite-plugin` writes its URL to a hot file (`public/hot`) and the tags point at it; otherwise they come from
+// the manifest a build writes (`public/build/.vite/manifest.json`, or `public/build/manifest.json`).
+import json;
+
+/// Why `ViteAssets` could not answer.
+public enum ViteError {
+    /// An allocation failed.
+    OutOfMemory,
+    /// The manifest is not a JSON object.
+    BadManifest,
+    /// The hot file or the manifest is there but could not be read.
+    Io(IoError),
+    /// The request's task was cancelled (or timed out) while a file was read.
+    Cancelled,
+}
+
+/// Where a server-rendered page's Vite assets come from, and the tags for them. The hot file and the manifest are read
+/// on every call (development) unless `preload` kept the manifest (production).
+public struct ViteAssets {
+    publicDir: String;
+    buildDir: String;
+    hotPath: String;
+    nonceText: String;
+    /// The manifest's bytes, kept by `preload`.
+    kept: Vector<u8>?;
+
+    /// The assets of the public directory `publicDir` (`public`): the build under `build/`, the hot file at `hot`, as
+    /// `laravel-vite-plugin` writes them.
+    public fn inPublic(publicDir: StringView) -> Result<ViteAssets, AllocError> {
+        var dir = String.create();
+        dir.append(trimmedEnd(publicDir))?;
+        var hot = String.create();
+        hot.append(dir.view())?;
+        hot.append("/hot")?;
+        var build = String.create();
+        build.append("build")?;
+        return Ok(ViteAssets {
+            publicDir: dir,
+            buildDir: build,
+            hotPath: hot,
+            nonceText: String.create(),
+            kept: null,
+        });
+    }
+
+    /// The build directory, relative to the public one (`build`). Slashes around it are ignored; an empty one is the
+    /// public directory itself.
+    public fn buildDirectory(this, dir: StringView) -> Result<ViteAssets, AllocError> {
+        var v = this;
+        let b = dir.bytes();
+        var start: usize = 0;
+        var end = b.length;
+        while (start < end && b[start] == 47) {
+            start += 1;
+        }
+        while (end > start && b[end - 1] == 47) {
+            end -= 1;
+        }
+        var text = String.create();
+        text.append(dir[start..end])?;
+        v.buildDir = text;
+        return Ok(v);
+    }
+
+    /// The hot file's path, in place of `<public>/hot`.
+    public fn hotFile(this, path: StringView) -> Result<ViteAssets, AllocError> {
+        var v = this;
+        var text = String.create();
+        text.append(path)?;
+        v.hotPath = text;
+        return Ok(v);
+    }
+
+    /// A Content Security Policy nonce on every tag; empty for none.
+    public fn nonce(this, nonce: StringView) -> Result<ViteAssets, AllocError> {
+        var v = this;
+        var text = String.create();
+        text.append(nonce)?;
+        v.nonceText = text;
+        return Ok(v);
+    }
+
+    /// Reads the manifest now and keeps it, for production: later calls do not read it again, and a later build is
+    /// not seen until the program starts again. Without a manifest nothing is kept, and calls read it as before.
+    public async fn preload(this) -> Result<ViteAssets, ViteError> {
+        var v = this;
+        let path = await v.manifestPath()?;
+        v.kept = await readIfThere(path.view())?;
+        return Ok(v);
+    }
+
+    /// The tags for `entries` (`resources/js/app.ts`, paths from the project's root), one per line, appended to
+    /// `out`: from the dev server while the hot file names it (its client, then each entry), else from the manifest:
+    /// the stylesheets, then a `modulepreload` for each chunk the entries import, then the scripts, each once, with
+    /// the manifest's `integrity` and the nonce. Without a manifest, an HTML comment says so.
+    public async fn tags(
+        borrow this,
+        entries: Slice<StringView>,
+        out: borrow mut Vector<u8>,
+    ) -> Result<void, ViteError> {
+        match (await this.hotUrl()?) {
+            Some(url) => {
+                allocated(out.extend("<script type=\"module\" src=\"".bytes()))?;
+                allocated(attribute(out, url.view().bytes()))?;
+                allocated(out.extend("/@vite/client\"".bytes()))?;
+                allocated(extraAttributes(out, "", this.nonceText.view()))?;
+                allocated(out.extend("></script>".bytes()))?;
+                for (entry in entries) {
+                    allocated(out.push(10))?;
+                    let css = isCss(entry);
+                    allocated(out.extend(
+                        if (css) "<link rel=\"stylesheet\" href=\"".bytes()
+                            else "<script type=\"module\" src=\"".bytes(),
+                    ))?;
+                    allocated(attribute(out, url.view().bytes()))?;
+                    allocated(out.push(47))?;
+                    allocated(attribute(out, entry.bytes()))?;
+                    allocated(out.push(34))?;
+                    allocated(extraAttributes(out, "", this.nonceText.view()))?;
+                    allocated(out.extend(if (css) ">".bytes() else "></script>".bytes()))?;
+                }
+                return Ok();
+            }
+            null => {}
+        }
+        let manifest = match (await this.manifest()?) {
+            Some(m) => m,
+            null => {
+                allocated(out.extend("<!-- Vite manifest not found -->".bytes()))?;
+                return Ok();
+            },
+        };
+        var stylesheets = Vector<String>.create();
+        var preloads = Vector<String>.create();
+        var scripts = Vector<String>.create();
+        for (entry in entries) {
+            let chunk = manifest.get(entry) ?? { continue; };
+            var visited = Vector<String>.create();
+            allocated(collect(borrow manifest, entry, mut visited, mut stylesheets, mut preloads))?;
+            let file = fileOf(chunk);
+            if (isCss(file)) {
+                allocated(pushUnique(mut stylesheets, file))?;
+            } else {
+                allocated(pushUnique(mut scripts, file))?;
+            }
+        }
+        var first = true;
+        for (file in stylesheets) {
+            allocated(this.tag(out, borrow manifest, "<link rel=\"stylesheet\" href=\"", file.view(), ">", first))?;
+            first = false;
+        }
+        for (file in preloads) {
+            if (holdsText(scripts.view(), file.view())) {
+                continue;
+            }
+            allocated(this.tag(out, borrow manifest, "<link rel=\"modulepreload\" href=\"", file.view(), ">", first))?;
+            first = false;
+        }
+        for (file in scripts) {
+            allocated(
+                this.tag(out, borrow manifest, "<script type=\"module\" src=\"", file.view(), "></script>", first),
+            )?;
+            first = false;
+        }
+        return Ok();
+    }
+
+    /// React Fast Refresh's preamble, which a React application needs before its tags while the dev server runs;
+    /// nothing otherwise.
+    public async fn reactRefresh(borrow this, out: borrow mut Vector<u8>) -> Result<void, ViteError> {
+        let url = await this.hotUrl()? ?? { return Ok(); };
+        allocated(out.extend("<script type=\"module\"".bytes()))?;
+        allocated(extraAttributes(out, "", this.nonceText.view()))?;
+        allocated(out.extend(">\nimport RefreshRuntime from '".bytes()))?;
+        allocated(attribute(out, url.view().bytes()))?;
+        allocated(out.extend(
+            "/@react-refresh'\nRefreshRuntime.injectIntoGlobalHook(window)\nwindow.$RefreshReg$ = () => {}\nwindow.$RefreshSig$ = () => (type) => type\nwindow.__vite_plugin_react_preamble_installed__ = true\n</script>".bytes(),
+        ))?;
+        return Ok();
+    }
+
+    /// The URL of one asset (`resources/images/logo.png`), appended to `out`: the dev server's while it runs, else the
+    /// built file the manifest names. False, with nothing appended, when the manifest is missing or has no such entry.
+    public async fn asset(borrow this, entry: StringView, out: borrow mut Vector<u8>) -> Result<bool, ViteError> {
+        match (await this.hotUrl()?) {
+            Some(url) => {
+                allocated(out.extend(url.view().bytes()))?;
+                allocated(out.push(47))?;
+                allocated(out.extend(entry.bytes()))?;
+                return Ok(true);
+            }
+            null => {}
+        }
+        let manifest = await this.manifest()? ?? { return Ok(false); };
+        let chunk = manifest.get(entry) ?? { return Ok(false); };
+        allocated(this.builtUrl(out, fileOf(chunk)))?;
+        return Ok(true);
+    }
+
+    /// A hash of the manifest's bytes (FNV-1a, 16 hexadecimal digits) appended to `out`, for an asset version (Inertia's
+    /// `version`). False, with nothing appended, without a manifest.
+    public async fn version(borrow this, out: borrow mut Vector<u8>) -> Result<bool, ViteError> {
+        let hash = match (borrow this.kept) {
+            Some(bytes) => fnv(bytes.view()),
+            null => {
+                let path = await this.manifestPath()?;
+                let bytes = await readIfThere(path.view())? ?? { return Ok(false); };
+                fnv(bytes.view())
+            },
+        };
+        let digits = "0123456789abcdef".bytes();
+        var shift: u64 = 60;
+        loop {
+            allocated(out.push(digits[((hash >> shift) & 15) as usize]))?;
+            if (shift == 0) {
+                break;
+            }
+            shift -= 4;
+        }
+        return Ok(true);
+    }
+
+    /// The dev server's URL while it runs: the hot file's text, without surrounding white space or a final `/`.
+    async fn hotUrl(borrow this) -> Result<String?, ViteError> {
+        let bytes = await readIfThere(this.hotPath.view())? ?? { return Ok(null); };
+        var start: usize = 0;
+        var end = bytes.length;
+        while (start < end && isSpace(bytes[start])) {
+            start += 1;
+        }
+        while (end > start && (isSpace(bytes[end - 1]) || bytes[end - 1] == 47)) {
+            end -= 1;
+        }
+        let text = StringView.fromUtf8(bytes.view()[start..end]) ?? { return Ok(null); };
+        var url = String.create();
+        allocated(url.append(text))?;
+        return Ok(Some(url));
+    }
+
+    /// The manifest, parsed; null if there is none.
+    async fn manifest(borrow this) -> Result<JsonValue?, ViteError> {
+        let parsed = match (borrow this.kept) {
+            Some(bytes) => Json.parse(bytes.view()),
+            null => {
+                let path = await this.manifestPath()?;
+                let bytes = await readIfThere(path.view())? ?? { return Ok(null); };
+                Json.parse(bytes.view())
+            },
+        };
+        let value = parsed.mapErr((e) => ViteError.BadManifest)?;
+        if (!value.isObject()) {
+            return Err(ViteError.BadManifest);
+        }
+        return Ok(Some(value));
+    }
+
+    /// Vite's own manifest (`<build>/.vite/manifest.json`), unless there is none there but one where
+    /// `laravel-vite-plugin` puts it (`<build>/manifest.json`).
+    async fn manifestPath(borrow this) -> Result<String, ViteError> {
+        let vite = allocated(this.buildPath(".vite/manifest.json"))?;
+        if (await isFile(vite.view())) {
+            return Ok(vite);
+        }
+        let plugin = allocated(this.buildPath("manifest.json"))?;
+        return if (await isFile(plugin.view())) Ok(plugin) else Ok(vite);
+    }
+
+    fn buildPath(borrow this, name: StringView) -> Result<String, AllocError> {
+        var path = String.create();
+        path.append(this.publicDir.view())?;
+        path.append("/")?;
+        if (this.buildDir.length > 0) {
+            path.append(this.buildDir.view())?;
+            path.append("/")?;
+        }
+        path.append(name)?;
+        return Ok(path);
+    }
+
+    /// `/<build>/<file>`.
+    fn builtUrl(borrow this, out: borrow mut Vector<u8>, file: StringView) -> Result<void, AllocError> {
+        out.push(47)?;
+        if (this.buildDir.length > 0) {
+            attribute(out, this.buildDir.view().bytes())?;
+            out.push(47)?;
+        }
+        return attribute(out, file.bytes());
+    }
+
+    /// One built file's tag, with its integrity from the manifest and the nonce.
+    fn tag(
+        borrow this,
+        out: borrow mut Vector<u8>,
+        manifest: borrow JsonValue,
+        open: StringView,
+        file: StringView,
+        close: StringView,
+        first: bool,
+    ) -> Result<void, AllocError> {
+        if (!first) {
+            out.push(10)?;
+        }
+        out.extend(open.bytes())?;
+        this.builtUrl(out, file)?;
+        out.push(34)?;
+        let integrity = match (chunkFor(manifest, file)) {
+            Some(i) => integrityOf((manifest.asObject() ?? { return Ok(); }).valueAt(i)),
+            null => "",
+        };
+        extraAttributes(out, integrity, this.nonceText.view())?;
+        return out.extend(close.bytes());
+    }
+}
+
+fn allocated<T>(r: Result<T, AllocError>) -> Result<T, ViteError> => match (r) {
+    Ok(v) => Ok(v),
+    Err(_) => Err(ViteError.OutOfMemory),
+};
+
+/// `text` without a final `/`.
+fn trimmedEnd(text: StringView) -> StringView {
+    var end = text.length;
+    while (end > 1 && text.bytes()[end - 1] == 47) {
+        end -= 1;
+    }
+    return text[0..end];
+}
+
+/// Whether a regular file is at `path`.
+async fn isFile(path: StringView) -> bool => (await AsyncFiles.openRegular(path)).isOk();
+
+/// The whole regular file at `path`, or null if there is none (missing, or not a regular file).
+async fn readIfThere(path: StringView) -> Result<Vector<u8>?, ViteError> {
+    var file = match (await AsyncFiles.openRegular(path)) {
+        Ok(f) => f,
+        Err(AsyncError.Io(IoError.NotFound)) => { return Ok(null); },
+        Err(AsyncError.Io(IoError.NotDirectory)) => { return Ok(null); },
+        Err(AsyncError.Io(IoError.IsDirectory)) => { return Ok(null); },
+        Err(AsyncError.Io(IoError.InvalidInput)) => { return Ok(null); },
+        Err(AsyncError.Io(e)) => { return Err(ViteError.Io(e)); },
+        Err(_) => { return Err(ViteError.Cancelled); },
+    };
+    var bytes = Vector<u8>.create();
+    var buffer = [0u8; 4096];
+    loop {
+        let n = match (await AsyncFiles.read(mut file, mut buffer[..])) {
+            Ok(n) => n,
+            Err(AsyncError.Io(e)) => { return Err(ViteError.Io(e)); },
+            Err(_) => { return Err(ViteError.Cancelled); },
+        };
+        if (n == 0) {
+            break;
+        }
+        allocated(bytes.extend(buffer[0..n]))?;
+    }
+    return Ok(Some(bytes));
+}
+
+/// FNV-1a over `bytes`.
+fn fnv(bytes: Slice<u8>) -> u64 {
+    var hash: u64 = 0xcbf29ce484222325;
+    for (b in bytes) {
+        hash = (hash ^ (b as u64)).wrappingMul(0x00000100000001b3);
+    }
+    return hash;
+}
+
+/// Every stylesheet and imported chunk of `key`, depth first, imported styles before a chunk's own, as the Rust
+/// crate's `collect`.
+fn collect(
+    manifest: borrow JsonValue,
+    key: StringView,
+    visited: borrow mut Vector<String>,
+    stylesheets: borrow mut Vector<String>,
+    preloads: borrow mut Vector<String>,
+) -> Result<void, AllocError> {
+    if (holdsText(visited.view(), key)) {
+        return Ok();
+    }
+    var seen = String.create();
+    seen.append(key)?;
+    visited.push(seen)?;
+    let chunk = manifest.get(key) ?? { return Ok(); };
+    match (chunk.get("imports")) {
+        Some(imports) => {
+            for (imported in imports.asArray() ?? { return Ok(); }) {
+                let name = imported.asStr() ?? { continue; };
+                match (manifest.get(name)) {
+                    Some(chunkOf) => { pushUnique(preloads, fileOf(chunkOf))?; }
+                    null => {}
+                }
+                collect(manifest, name, visited, stylesheets, preloads)?;
+            }
+        }
+        null => {}
+    }
+    match (chunk.get("css")) {
+        Some(css) => {
+            for (file in css.asArray() ?? { return Ok(); }) {
+                pushUnique(stylesheets, file.asStr() ?? { continue; })?;
+            }
+        }
+        null => {}
+    }
+    return Ok();
+}
+
+/// The index of the manifest's chunk whose built file is `file`.
+fn chunkFor(manifest: borrow JsonValue, file: StringView) -> usize? {
+    let chunks = manifest.asObject() ?? { return null; };
+    for (i in 0..chunks.length()) {
+        if (fileOf(chunks.valueAt(i)) == file) {
+            return Some(i);
+        }
+    }
+    return null;
+}
+
+/// A chunk's built file, or "".
+fn fileOf(chunk: borrow JsonValue) -> StringView {
+    let field = chunk.get("file") ?? { return ""; };
+    return field.asStr() ?? "";
+}
+
+/// A chunk's Subresource Integrity hash, or "".
+fn integrityOf(chunk: borrow JsonValue) -> StringView {
+    let field = chunk.get("integrity") ?? { return ""; };
+    return field.asStr() ?? "";
+}
+
+fn extraAttributes(out: borrow mut Vector<u8>, integrity: StringView, nonce: StringView) -> Result<void, AllocError> {
+    if (integrity.length > 0) {
+        out.extend(" integrity=\"".bytes())?;
+        attribute(out, integrity.bytes())?;
+        out.push(34)?;
+    }
+    if (nonce.length > 0) {
+        out.extend(" nonce=\"".bytes())?;
+        attribute(out, nonce.bytes())?;
+        out.push(34)?;
+    }
+    return Ok();
+}
+
+/// `text` for a double-quoted attribute: `&`, `"`, `<` and `>` escaped.
+fn attribute(out: borrow mut Vector<u8>, text: Slice<u8>) -> Result<void, AllocError> {
+    for (b in text) {
+        match (b) {
+            38 => { out.extend("&amp;".bytes())?; }
+            34 => { out.extend("&quot;".bytes())?; }
+            60 => { out.extend("&lt;".bytes())?; }
+            62 => { out.extend("&gt;".bytes())?; }
+            _ => { out.push(b)?; }
+        }
+    }
+    return Ok();
+}
+
+fn isCss(path: StringView) -> bool {
+    for (ext in [".css", ".scss", ".sass", ".less", ".styl", ".pcss"]) {
+        if (path.endsWith(ext)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn pushUnique(items: borrow mut Vector<String>, item: StringView) -> Result<void, AllocError> {
+    if (!holdsText(items.view(), item)) {
+        var text = String.create();
+        text.append(item)?;
+        items.push(text)?;
+    }
+    return Ok();
+}
+
+fn holdsText(items: Slice<String>, item: StringView) -> bool {
+    for (s in items) {
+        if (s.view() == item) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn isSpace(b: u8) -> bool => b == 32 || b == 9 || b == 10 || b == 13;

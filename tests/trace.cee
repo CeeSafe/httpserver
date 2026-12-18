@@ -15,13 +15,13 @@ impl Handler<St> for Traced {
         exchange: borrow mut Exchange,
     ) -> Result<void, HandlerError> {
         var body = Vector<u8>.create();
-        let ok = put(mut body, ctx.value("trace") ?? "-".bytes())
-            && put(mut body, "|".bytes())
-            && put(mut body, ctx.value("span") ?? "-".bytes())
-            && put(mut body, "|".bytes())
-            && put(mut body, ctx.value("parent") ?? "-".bytes())
-            && put(mut body, "|".bytes())
-            && put(mut body, ctx.value("traceparent") ?? "-".bytes());
+        let ok = put(mut body, ctx.value("trace") ?? "-".bytes()) &&
+            put(mut body, "|".bytes()) &&
+            put(mut body, ctx.value("span") ?? "-".bytes()) &&
+            put(mut body, "|".bytes()) &&
+            put(mut body, ctx.value("parent") ?? "-".bytes()) &&
+            put(mut body, "|".bytes()) &&
+            put(mut body, ctx.value("traceparent") ?? "-".bytes());
         if (!ok) {
             return Err(HandlerError.Internal);
         }
@@ -60,11 +60,11 @@ async fn aRequestsPlaceInATrace() -> Result<void, TestFailure> {
     let span = got.view()[head.length..head.length + 16];
     Check.isTrue(isId(span, 16) && span != "b7ad6b7169203331".bytes(), "a span of its own")?;
     var rest = Vector<u8>.create();
-    let ok = put(mut rest, "-01\r\ncontent-length: 122\r\n\r\n0af7651916cd43dd8448eb211c80319c|".bytes())
-        && put(mut rest, span)
-        && put(mut rest, "|b7ad6b7169203331|00-0af7651916cd43dd8448eb211c80319c-".bytes())
-        && put(mut rest, span)
-        && put(mut rest, "-01".bytes());
+    let ok = put(mut rest, "-01\r\ncontent-length: 122\r\n\r\n0af7651916cd43dd8448eb211c80319c|".bytes()) &&
+        put(mut rest, span) &&
+        put(mut rest, "|b7ad6b7169203331|00-0af7651916cd43dd8448eb211c80319c-".bytes()) &&
+        put(mut rest, span) &&
+        put(mut rest, "-01".bytes());
     Check.isTrue(ok, "memory")?;
     Check.equalBytes(rest.view(), got.view()[head.length + 16..])?;
 

@@ -108,18 +108,22 @@ fn isRoute(path: Slice<u8>) -> bool {
     return true;
 }
 
-impl<S: Send + Share> Handler<S> for Files<S> {
-    async fn handle(
+impl<S: Send + Share> Files<S> {
+    /// What `handle` does, but for a path that names nothing to serve (no file, no index, no fallback page, or a
+    /// refused path): false, with nothing sent, so the caller can answer otherwise (a fallback that tries the files,
+    /// then something else). Another method than GET and HEAD is answered 405, true.
+    public async fn serve(
         borrow this,
         ctx: borrow mut Context<S>,
         request: borrow Request,
         exchange: borrow mut Exchange,
-    ) -> Result<void, HandlerError> {
+    ) -> Result<bool, HandlerError> {
         let method = request.method();
         let head = Methods.same(method, Method.Head);
         if (!head && !Methods.same(method, Method.Get)) {
             exchange.header("allow", "GET, HEAD".bytes())?;
-            return await exchange.send(Status.methodNotAllowed(), "".bytes());
+            await exchange.send(Status.methodNotAllowed(), "".bytes())?;
+            return Ok(true);
         }
         let raw = match (ctx.param("path")) {
             Some(p) => p.bytes(),
@@ -129,7 +133,7 @@ impl<S: Send + Share> Handler<S> for Files<S> {
         match (StaticPaths.relative(raw, mut relative)) {
             Ok() => {}
             Err(PathRefusal.OutOfMemory) => { return Err(HandlerError.Internal); }
-            Err(_) => { return await exchange.send(Status.notFound(), "".bytes()); }
+            Err(_) => { return Ok(false); }
         }
         var path = Vector<u8>.create();
         allocated(path.extend(this.root.view().bytes()))?;
@@ -169,7 +173,7 @@ impl<S: Send + Share> Handler<S> for Files<S> {
                 _ => {}
             }
         }
-        var file = found ?? { return await exchange.send(Status.notFound(), "".bytes()); };
+        var file = found ?? { return Ok(false); };
         let size = match (await AsyncFiles.length(mut file)) {
             Ok(n) => n,
             Err(_) => { return Err(HandlerError.Internal); },
@@ -194,9 +198,12 @@ impl<S: Send + Share> Handler<S> for Files<S> {
                         if (caching.length > 0) {
                             exchange.header("cache-control", caching)?;
                         }
-                        return Ok();
+                        return Ok(true);
                     }
-                    Precondition.Failed => { return await exchange.send(Status.preconditionFailed(), "".bytes()); }
+                    Precondition.Failed => {
+                        await exchange.send(Status.preconditionFailed(), "".bytes())?;
+                        return Ok(true);
+                    }
                 }
             }
             null => {}
@@ -242,21 +249,40 @@ impl<S: Send + Share> Handler<S> for Files<S> {
                 exchange.header("content-range", range.view())?;
                 exchange.setStatus(Status.partialContent());
                 exchange.setContentLength(last - first + 1);
-                return await exchange.sendFileOwned(file, first, last - first + 1);
+                await exchange.sendFileOwned(file, first, last - first + 1)?;
+                return Ok(true);
             }
             RangeAsk.Unsatisfiable => {
                 var range = Vector<u8>.create();
                 allocated(range.extend("bytes */".bytes()))?;
                 allocated(appendDecimal(mut range, size))?;
                 exchange.header("content-range", range.view())?;
-                return await exchange.send(Status.rangeNotSatisfiable(), "".bytes());
+                await exchange.send(Status.rangeNotSatisfiable(), "".bytes())?;
+                return Ok(true);
             }
             RangeAsk.Whole => {
                 exchange.setStatus(Status.ok());
                 exchange.setContentLength(size);
-                return await exchange.sendFileOwned(file, 0, size);
+                await exchange.sendFileOwned(file, 0, size)?;
+                return Ok(true);
             }
         }
+    }
+}
+
+impl<S: Send + Share> Handler<S> for Files<S> {
+    /// `serve`, and `Err(Status(404))` for a path that names nothing to serve: the application's error pages
+    /// (`App.errorPages`) answer it, or httpserver's empty 404.
+    async fn handle(
+        borrow this,
+        ctx: borrow mut Context<S>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<void, HandlerError> {
+        if (await this.serve(ctx, request, exchange)?) {
+            return Ok();
+        }
+        return Err(HandlerError.Status(Status.notFound()));
     }
 }
 

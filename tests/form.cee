@@ -64,7 +64,12 @@ impl Handler<St> for Posted {
 }
 
 /// POSTs `content` as `kind` and checks the answer's body.
-async fn posted(a: borrow App<St>, kind: StringView, content: StringView, expected: StringView) -> Result<void, TestFailure> {
+async fn posted(
+    a: borrow App<St>,
+    kind: StringView,
+    content: StringView,
+    expected: StringView,
+) -> Result<void, TestFailure> {
     var request = Vector<u8>.create();
     var length = [0u8; 20];
     var w = TextWriter.create(mut length[..]);
@@ -90,7 +95,8 @@ async fn posted(a: borrow App<St>, kind: StringView, content: StringView, expect
     }
     let written = conn.written();
     var at: usize = 0;
-    while (at + 4 <= written.length && !(written[at] == 13 && written[at + 1] == 10 && written[at + 2] == 13 && written[at + 3] == 10)) {
+    while (at + 4 <= written.length &&
+        !(written[at] == 13 && written[at + 1] == 10 && written[at + 2] == 13 && written[at + 3] == 10)) {
         at += 1;
     }
     Check.isTrue(at + 4 <= written.length, "a response with a body")?;
@@ -110,7 +116,8 @@ async fn formBodies() -> Result<void, TestFailure> {
     // As a browser sends a text field, an empty one and a file. The file's bytes hold a line end, `--`, and a line
     // that starts like the delimiter but goes on.
     let kind = "multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxk";
-    let body = "------WebKitFormBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n------WebKitFormBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n\r\n------WebKitFormBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a;b.txt\"\r\nContent-Type: text/plain\r\n\r\nline 1\r\n--\r\n------WebKitFormBoundary7MA4YWxkX\r\nend\r\n------WebKitFormBoundary7MA4YWxk--\r\n";
+    let body =
+        "------WebKitFormBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n------WebKitFormBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n\r\n------WebKitFormBoundary7MA4YWxk\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a;b.txt\"\r\nContent-Type: text/plain\r\n\r\nline 1\r\n--\r\n------WebKitFormBoundary7MA4YWxkX\r\nend\r\n------WebKitFormBoundary7MA4YWxk--\r\n";
     await posted(
         a,
         kind,
@@ -133,7 +140,12 @@ async fn formBodies() -> Result<void, TestFailure> {
     )?;
     // No delimiter at all, and a part without a name.
     await posted(a, "multipart/form-data; boundary=b", "a=1", "broken")?;
-    await posted(a, "multipart/form-data; boundary=b", "--b\r\nContent-Type: text/plain\r\n\r\n1\r\n--b--\r\n", "broken")?;
+    await posted(
+        a,
+        "multipart/form-data; boundary=b",
+        "--b\r\nContent-Type: text/plain\r\n\r\n1\r\n--b--\r\n",
+        "broken",
+    )?;
     // An empty form.
     await posted(a, "multipart/form-data; boundary=b", "--b--\r\n", "ok")?;
     // `multipart/form-data` without a boundary is not read as multipart.

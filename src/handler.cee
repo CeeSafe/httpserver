@@ -38,6 +38,38 @@ public interface Middleware<S: Send + Share> {
     async fn after(borrow this, request: borrow Request, head: borrow mut ResponseHead) -> Result<void, HandlerError>;
 }
 
+/// Why httpserver answers a request with an error of its own (`ErrorPages`, docs/decisions/0001).
+public enum ErrorCause {
+    /// No route has the path, and no fallback took it: 404.
+    NotFound,
+    /// The path has routes, none for the method: 405. The methods it has, over `Methods.index`, with OPTIONS, which
+    /// httpserver answers for it (`allowValue` writes them).
+    MethodNotAllowed(u32),
+    /// A middleware or the handler returned `Err(HandlerError.Status(status))` before the head was sent.
+    Status,
+    /// A middleware or the handler returned `Err(HandlerError.Internal)` before the head was sent: 500.
+    Internal,
+    /// The request's time (`App.timeout`, `timeoutIn`) was up before the head was sent: 504.
+    TimedOut,
+}
+
+/// Renders the errors httpserver answers itself: a page, a JSON problem, a template (`App.errorPages`).
+public interface ErrorPages<S: Send + Share> {
+    /// Answers the request with `status` for `cause`, through `exchange` as a handler does. `ctx` is the request's,
+    /// with what its middleware left (a session, a user). A 405's reply must carry `Allow` (RFC 9110 §15.5.6):
+    /// `allowValue` writes httpserver's. The status is set before the call, so a page that returns `Ok` without
+    /// sending leaves `status` with no content; an error leaves the request to httpserver's plain reply, and the hook
+    /// is not called again for it.
+    async fn render(
+        borrow this,
+        ctx: borrow mut Context<S>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+        status: StatusCode,
+        cause: ErrorCause,
+    ) -> Result<void, HandlerError>;
+}
+
 /// One thing left in a scope: where its name and its value lie in the scope's bytes.
 struct Item {
     name: u32;
@@ -126,6 +158,8 @@ public struct Context<region r, S: Send + Share> {
     private routes: borrow(r) Router<S>;
     private routePath: StringView<r>;
     private matched: Params;
+    /// The body a middleware or the handler read with `Body.load`, or kept with `keepBody`.
+    private kept: Vector<u8>?;
 
     /// A context for one request.
     public fn create(
@@ -141,6 +175,7 @@ public struct Context<region r, S: Send + Share> {
             routes: router,
             routePath: path,
             matched: params,
+            kept: null,
         };
 
     /// The application's state.
@@ -205,9 +240,67 @@ public struct Context<region r, S: Send + Share> {
         return Some(truncate<i64>(v));
     }
 
+    /// The request's body as `Body.load` read it, or as a middleware kept it (`keepBody`); null if none did.
+    public fn body(borrow this) -> Slice<u8>? => match (borrow this.kept) {
+        Some(bytes) => Some(bytes.view()),
+        null => null,
+    };
+
+    /// Keeps `bytes` as the request's body for what runs after (`body`), for a middleware that read it its own way
+    /// (a decompressor). Replaces what was kept.
+    public fn keepBody(borrow mut this, bytes: Vector<u8>) {
+        this.kept = Some(bytes);
+    }
+
     /// `Scope.put`: leaves `value` under `name` for what runs after.
     public fn put(borrow mut this, name: StringView, value: Slice<u8>) -> bool => this.shared.put(name, value);
 
     /// `Scope.value`: what was `put` under `name`, or null.
     public fn value(borrow this, name: StringView) -> Slice<u8>? => this.shared.value(name);
+}
+
+/// A request's whole body, read from the exchange once and kept in the context, so that a middleware and the handler
+/// can both read it (docs/decisions/0004). After `load`, `exchange.read` has nothing more to give: read the body with
+/// `ctx.body()`. `Upload`, which streams from the exchange, cannot follow a `load`; `Multipart.of(body, …)` can.
+public struct Body {
+    /// Reads the body into `ctx` the first time it is called for a request, and does nothing after (nor when a body
+    /// was kept with `keepBody`). `Status(413)` past `limit` bytes: before reading any when the declared length is
+    /// longer. `Internal` if out of memory, the request's budget included.
+    public async fn load<S: Send + Share>(
+        ctx: borrow mut Context<S>,
+        exchange: borrow mut Exchange,
+        limit: usize,
+    ) -> Result<void, HandlerError> {
+        if (ctx.kept.isSome()) {
+            return Ok();
+        }
+        let tooLarge = StatusCode.of(413) ?? { return Err(HandlerError.Internal); };
+        var bytes = Vector<u8>.create();
+        match (exchange.remaining()) {
+            Some(n) => {
+                if (n > limit as u64) {
+                    return Err(HandlerError.Status(tooLarge));
+                }
+                if (bytes.reserve(truncate<usize>(n)).isErr()) {
+                    return Err(HandlerError.Internal);
+                }
+            }
+            null => {}
+        }
+        var buffer = [0u8; 4096];
+        loop {
+            let n = await exchange.read(mut buffer[..])?;
+            if (n == 0) {
+                break;
+            }
+            if (bytes.length + n > limit) {
+                return Err(HandlerError.Status(tooLarge));
+            }
+            if (bytes.extend(buffer[0..n]).isErr()) {
+                return Err(HandlerError.Internal);
+            }
+        }
+        ctx.kept = Some(bytes);
+        return Ok();
+    }
 }

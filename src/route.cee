@@ -22,6 +22,9 @@ public enum RouteError {
     UnsupportedMethod,
     /// No such group.
     NoSuchGroup,
+    /// A middleware that the route's group does not run, or one of the application's own, named for a route to leave
+    /// out (`App.routeWithout`).
+    NoSuchMiddleware,
     /// Out of memory.
     OutOfMemory,
 }
@@ -450,6 +453,22 @@ public struct Router<S: Send + Share> {
             }
         }
         return null;
+    }
+
+    /// Adds `handler` as a route of `group` that no path leads to: a fallback (`App.fallbackIn`), found by its index.
+    fn addUnrouted(
+        borrow mut this,
+        group: u32,
+        handler: Box<dyn Handler<S> + Send + Share>,
+    ) -> Result<u32, RouteError> {
+        this.handlers.push(handler).mapErr(outOfMemory)?;
+        this.groupOf.push(group).mapErr(outOfMemory)?;
+        return Ok(truncate<u32>(this.handlers.length - 1));
+    }
+
+    /// Puts `handler` in the place of route `index`'s.
+    fn replaceHandler(borrow mut this, index: u32, handler: Box<dyn Handler<S> + Send + Share>) {
+        this.handlers[index as usize] = handler;
     }
 
     /// The handler of route `index` (from `RouteMatch.Found`).
