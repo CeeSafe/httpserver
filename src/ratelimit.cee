@@ -179,7 +179,10 @@ impl<S: Send + Share> Middleware<S> for RateLimit {
         request: borrow Request,
         exchange: borrow mut Exchange,
     ) -> Result<Flow, HandlerError> {
-        let (count, leftMs) = this.hit(this.clientKey(ctx.connection().peerAddress(), request), Clock.monotonicNanos() / 1000000);
+        let (count, leftMs) = this.hit(
+            this.clientKey(ctx.connection().peerAddress(), request),
+            Clock.monotonicNanos() / 1000000,
+        );
         var text = [0u8; 20];
         var w = TextWriter.create(mut text[..]);
         w.decimal(this.limit as u64);
