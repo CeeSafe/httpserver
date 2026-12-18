@@ -239,6 +239,33 @@ async fn theRateLimitAndHealth() -> Result<void, TestFailure> {
 }
 
 @test
+async fn aRateLimitBehindAProxy() -> Result<void, TestFailure> {
+    var a = routed(App<St>.create(state(), quiet()))?;
+    routed(a.use(filtered(alloc(RateLimit.create(1, 3600000, 64))?.behindProxy())?))?;
+    routed(a.get("/x", named(1)?))?;
+    let proxy = SocketAddresses.parseIp("127.0.0.1", 50000);
+    let one = "GET /x HTTP/1.1\r\nhost: a\r\nx-forwarded-for: 10.0.0.9, 203.0.113.5\r\n\r\n";
+    let ok = "HTTP/1.1 200 OK\r\nratelimit-limit: 1\r\nratelimit-remaining: 0\r\ncontent-length: 2\r\n\r\nh1";
+    let refused = "HTTP/1.1 429 ".bytes();
+    Check.equalBytes(ok.bytes(), (await servedFrom(a, one, proxy)?).view())?;
+    // The same client again through the proxy, whatever it put before its address.
+    let again = await servedFrom(a, "GET /x HTTP/1.1\r\nhost: a\r\nx-forwarded-for: 198.51.100.1, 203.0.113.5\r\n\r\n", proxy)?;
+    Check.equalBytes(refused, again.view()[0..refused.length])?;
+    // Another client through the proxy has its own count.
+    let other = "GET /x HTTP/1.1\r\nhost: a\r\nx-forwarded-for: 203.0.113.5, 203.0.113.6\r\n\r\n";
+    Check.equalBytes(ok.bytes(), (await servedFrom(a, other, proxy)?).view())?;
+    // A client that is not on this machine is counted by its own address, whatever it says it forwards.
+    let direct = SocketAddresses.parseIp("192.0.2.7", 50000);
+    let claims = "GET /x HTTP/1.1\r\nhost: a\r\nx-forwarded-for: 203.0.113.9\r\n\r\n";
+    Check.equalBytes(ok.bytes(), (await servedFrom(a, claims, direct)?).view())?;
+    let twice = await servedFrom(a, "GET /x HTTP/1.1\r\nhost: a\r\nx-forwarded-for: 203.0.113.10\r\n\r\n", direct)?;
+    Check.equalBytes(refused, twice.view()[0..refused.length])?;
+    // The proxy itself, without the header, is one client.
+    Check.equalBytes(ok.bytes(), (await servedFrom(a, "GET /x HTTP/1.1\r\nhost: a\r\n\r\n", proxy)?).view())?;
+    return Ok();
+}
+
+@test
 async fn aRateLimitInSharedWords() -> Result<void, TestFailure> {
     let words = SharedWords.create(100) ?? { return Err(TestFailure.create("no shared memory")); };
     Check.equalU64(128, words.length() as u64)?;
