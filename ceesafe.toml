@@ -4,7 +4,7 @@ version = "0.2.0"
 kind = "library"
 sources = ["src"]
 tests = ["tests"]
-ceesafec = ">=0.95.108"       # 0.95.108: ADR 0390 (lib/std time zones), which cronIn needs
+ceesafec = ">=0.95.121"       # cronIn needs ADR 0390 (lib/std time zones), from 0.95.108
 
 [dependencies]
 web_core = { git = "https://github.com/CeeSafe/CeeSafe.Web.git", rev = "7cf72e0113f37737226ab3b99d5980c6bd178fa0", dir = "packages/web_core" }
