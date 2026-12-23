@@ -13,7 +13,7 @@ port of CosmoApiServer (.NET) by what it does, not line by line. There is no gar
 install: a server is one native program, which answers about 100 000 small requests a second on one core in 8 to
 22 MB of memory ([Measured](#measured)).
 
-**Status:** version 0.2.0, on ceesafec 0.91.0. `App.run` serves each connection in an isolated task (a trap costs
+**Status:** version 0.2.0, on ceesafec 0.95.121. `App.run` serves each connection in an isolated task (a trap costs
 the connection, not the worker); `app.isolateRequests(true)` isolates each HTTP/1.1 request, answering 500 for one
 that traps; a request that computes is paused every 2 ms slice so its neighbours run, and ended past a bound of 30 s
 (ceesafec ADRs 0186, 0189 and 0191, in a build with `polls = true`). How that compares with Elixir's process
@@ -39,7 +39,7 @@ and macOS; the supervisor is POSIX only.
 
 You need:
 
-- `ceesafec` 0.95.108 or later, which has CeeSafe's ADR 0390 (`TimeZone`, `Date`, `OffsetDateTime`); the manifests
+- `ceesafec` 0.95.121 or later; the manifests
   ask for it ([releases](https://github.com/CeeSafe/CeeSafe/releases), or the
   [guide](https://ceesafe.github.io/CeeSafe/)'s installation page). And a C compiler (`cc`);
 - for `compress/` only, libzstd and libbrotli (`brew install zstd brotli`; `apt install libzstd-dev libbrotli-dev`).
@@ -199,7 +199,7 @@ name = "myserver"
 version = "0.1.0"
 kind = "executable"
 sources = ["src"]
-ceesafec = ">=0.95.108"
+ceesafec = ">=0.95.121"
 polls = true              # the bound on a request that computes without waiting (below)
 
 [dependencies]
@@ -722,7 +722,8 @@ python3 tools/ws_check.py --workers 4   # the same over four workers and the bus
 python3 tools/vite_check.py       # examples/vite built and under `vp dev`, HMR included (needs vp on the PATH)
 ```
 
-The compiler: ceesafec 0.91.0 or later, which no longer zeroes an async function's locals at every resume (ADR
+The compiler: ceesafec 0.95.121 or later, as the manifests ask. What the packages need came earlier: 0.95.108, which has the
+time zones of `cronIn` (ADR 0390), and 0.91.0, which no longer zeroes an async function's locals at every resume (ADR
 0204), pauses a computing request as soon as its worker has I/O to serve (ADR 0203, 0.89.0), whose bound counts the time a sliced request ran (ADR 0193, 0.84.1), and whose
 executor runs the tasks woken behind a paused one first and keeps a busy worker's timers running (ADR 0191, 0.83.0); `Async.runSlice` (ADR 0189) and `polls = true` in a manifest (ADR 0190) came with
 0.82.0, `Async.runBound` (ADR 0186), which `run` sets, with 0.80.0. Isolated tasks (ADR 0175), which `app.run` serves connections in,
