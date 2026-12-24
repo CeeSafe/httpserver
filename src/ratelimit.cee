@@ -47,11 +47,8 @@ public struct RateLimit {
     }
 
     /// The same limit for a server behind a reverse proxy on this machine, which adds each client's address at the
-    /// end of `X-Forwarded-For` (Caddy, nginx's `$proxy_add_x_forwarded_for`, CosmoProxy): a request whose
-    /// connection comes from a loopback address is counted by that last address, any other by its own. Only the
-    /// last is believed: the ones before it are what the client sent. Without the header, or with one that is not an
-    /// address, the request is counted by its connection's address. The server must not be reachable by others
-    /// through a loopback address, such as another program of the machine that forwards for them without the header.
+    /// end of `X-Forwarded-For` (Caddy, nginx's `$proxy_add_x_forwarded_for`, CosmoProxy): a request is counted by
+    /// `ClientAddress.behindProxy`, which says what is believed and what the server must not be reachable by.
     public fn behindProxy(this) -> RateLimit {
         var r = this;
         r.proxied = true;
@@ -116,41 +113,8 @@ public struct RateLimit {
 
 impl RateLimit {
     /// The key a request is counted by: its connection's address, or behind a proxy the address the proxy added.
-    fn clientKey(borrow this, peer: SocketAddress?, request: borrow Request) -> u64 {
-        let local = match (peer) {
-            Some(a) => a.isLoopback(),
-            null => false,
-        };
-        if (!this.proxied || !local) {
-            return addressKey(peer);
-        }
-        let fields = request.headers();
-        var found: SocketAddress? = null;
-        var seen = false;
-        for (i in 0..fields.count()) {
-            if (!Ascii.equalsIgnoringCase(fields.nameBytes(i), "x-forwarded-for")) {
-                continue;
-            }
-            // The last field's last element: a proxy that adds a field rather than extending one adds it last.
-            seen = true;
-            let value = fields.value(i);
-            var start: usize = 0;
-            for (j in 0..value.length) {
-                if (value[j] == 44) {
-                    start = j + 1;
-                }
-            }
-            let text = (StringView.fromUtf8(value[start..]) ?? "").trim();
-            found = SocketAddresses.parseIp(text, 0);
-        }
-        if (!seen) {
-            return addressKey(peer);
-        }
-        return match (found) {
-            Some(a) => addressKey(Some(a)),
-            null => addressKey(peer),
-        };
-    }
+    fn clientKey(borrow this, peer: SocketAddress?, request: borrow Request) -> u64 =>
+        addressKey(if (this.proxied) ClientAddress.behindProxy(peer, request) else peer);
 }
 
 /// A client address as a number (FNV-1a over its bytes; the port is left out).

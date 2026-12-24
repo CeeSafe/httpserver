@@ -263,7 +263,7 @@ HTTP/3, give `applicationOf(app)` to `web_http3`'s server. Both are CeeSafe.Web'
   refused, never copied into the location), and `RateLimit` (requests per window per client address,
   in a table of fixed size, 429 with `Retry-After`; `RateLimit.shared` counts in `SharedWords`, so the supervisor's
   workers enforce one limit together; `.behindProxy()` counts a request from a reverse proxy on the same machine by
-  the client's address the proxy added last to `X-Forwarded-For`).
+  the client's address the proxy added last to `X-Forwarded-For`, which `ClientAddress.behindProxy` gives to others).
 - **What middleware leaves for the handler.** `ctx.put("user", …)` in a middleware, `ctx.value("user")` after it.
   A body is read once: `Body.load(ctx, exchange, limit)` reads it into the context, where a middleware and the handler
   both find it (`ctx.body()`), and `ctx.keepBody(bytes)` keeps one a middleware read its own way.
