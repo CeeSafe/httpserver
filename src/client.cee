@@ -1,0 +1,40 @@
+// Whose request it is when a reverse proxy passed it on.
+import web_core;
+import web_http;
+
+/// The address of a request's client, for what counts or notes requests by it.
+public struct ClientAddress {
+    /// The client's address for a server behind a reverse proxy on this machine, which adds each client's address at
+    /// the end of `X-Forwarded-For`: that last address when the connection, whose other end is `peer`, comes from a
+    /// loopback address, and `peer` otherwise. Only the last is believed: the ones before it are what the client sent.
+    /// Without the header, or with one that does not end in an address, it is `peer`. The port of an address from the
+    /// header is 0. The server must not be reachable by others through a loopback address, such as another program of
+    /// the machine that forwards for them without the header.
+    public fn behindProxy(peer: SocketAddress?, request: borrow Request) -> SocketAddress? {
+        let local = match (peer) {
+            Some(a) => a.isLoopback(),
+            null => false,
+        };
+        if (!local) {
+            return peer;
+        }
+        let fields = request.headers();
+        var found: SocketAddress? = null;
+        for (i in 0..fields.count()) {
+            if (!Ascii.equalsIgnoringCase(fields.nameBytes(i), "x-forwarded-for")) {
+                continue;
+            }
+            // The last field's last element: a proxy that adds a field rather than extending one adds it last.
+            let value = fields.value(i);
+            var start: usize = 0;
+            for (j in 0..value.length) {
+                if (value[j] == 44) {
+                    start = j + 1;
+                }
+            }
+            let text = (StringView.fromUtf8(value[start..]) ?? "").trim();
+            found = SocketAddresses.parseIp(text, 0);
+        }
+        return if (found.isSome()) found else peer;
+    }
+}

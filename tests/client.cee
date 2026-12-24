@@ -1,0 +1,64 @@
+// The address of a client that a reverse proxy forwards for.
+import web_core;
+import web_transport;
+import web_http;
+import web_http1;
+
+/// Answers with the client's address and port.
+struct Whose {}
+
+impl Handler<St> for Whose {
+    async fn handle(
+        borrow this,
+        ctx: borrow mut Context<St>,
+        request: borrow Request,
+        exchange: borrow mut Exchange,
+    ) -> Result<void, HandlerError> {
+        var text = [0u8; 64];
+        var w = TextWriter.create(mut text[..]);
+        match (ClientAddress.behindProxy(ctx.connection().peerAddress(), request)) {
+            Some(a) => { a.write(mut w); }
+            null => { w.text("nobody"); }
+        }
+        return await exchange.send(Status.ok(), w.written());
+    }
+}
+
+/// The client is `expected` for a request from `peer` with the header lines `fields`.
+async fn whose(
+    app: borrow App<St>,
+    peer: SocketAddress?,
+    fields: StringView,
+    expected: StringView,
+) -> Result<void, TestFailure> {
+    var text = alloc(String.from("GET / HTTP/1.1\r\nhost: a\r\n"))?;
+    alloc(text.append(fields))?;
+    alloc(text.append("\r\n"))?;
+    let reply = await servedFrom(app, text.view(), peer)?;
+    let all = StringView.fromUtf8(reply.view()) ?? { return Check.fail("the reply is text"); };
+    let halves = all.splitOnce("\r\n\r\n") ?? { return Check.fail("the reply has a body"); };
+    return Check.equalText(expected, halves.right);
+}
+
+@test
+async fn theClientBehindAProxy() -> Result<void, TestFailure> {
+    var a = routed(App<St>.create(state(), quiet()))?;
+    let h: Box<dyn Handler<St> + Send + Share> = alloc(Box.create(Whose {}))?;
+    routed(a.get("/", h))?;
+    let proxy = SocketAddresses.parseIp("127.0.0.1", 50000);
+    let direct = SocketAddresses.parseIp("192.0.2.7", 50000);
+
+    await whose(borrow a, proxy, "x-forwarded-for: 203.0.113.5\r\n", "203.0.113.5:0")?;
+    // Only the last is believed, within a field and among fields.
+    await whose(borrow a, proxy, "x-forwarded-for: 10.0.0.9 , 203.0.113.5\r\n", "203.0.113.5:0")?;
+    await whose(borrow a, proxy, "x-forwarded-for: 10.0.0.9\r\nX-Forwarded-For: 203.0.113.5\r\n", "203.0.113.5:0")?;
+    await whose(borrow a, proxy, "x-forwarded-for: 2001:db8::7\r\n", "[2001:db8::7]:0")?;
+    await whose(borrow a, SocketAddresses.parseIp("::1", 9), "x-forwarded-for: 203.0.113.5\r\n", "203.0.113.5:0")?;
+    // Nothing to believe: the connection's own address. An address further forward does not stand in.
+    await whose(borrow a, proxy, "", "127.0.0.1:50000")?;
+    await whose(borrow a, proxy, "x-forwarded-for: 203.0.113.5, unknown\r\n", "127.0.0.1:50000")?;
+    await whose(borrow a, proxy, "x-forwarded-for: 203.0.113.5\r\nx-forwarded-for: \r\n", "127.0.0.1:50000")?;
+    // Somebody who is not on this machine is believed about nothing.
+    await whose(borrow a, direct, "x-forwarded-for: 203.0.113.5\r\n", "192.0.2.7:50000")?;
+    return await whose(borrow a, null, "x-forwarded-for: 203.0.113.5\r\n", "nobody");
+}
