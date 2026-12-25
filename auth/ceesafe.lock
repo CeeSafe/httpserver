@@ -3,17 +3,17 @@
 [[package]]
 name = "ceetls"
 source = "git+https://github.com/CeeSafe/ceetls.git"
-commit = "3e2ff5fc3421d853e921ebf58d9cc2b5401f87c5"
-hash = "sha256:1521f5b434dbeac5a450edae57a5897c7df688cd64e1de8d56d6c1ee0fd77050"
-files = "sha256:aae89e706fffac83e10aa13a36bf69bdbd224e34eeb85787e2d5a29a1dbe7f05"
+commit = "a4d75a3655c705cdff4c5b067faa6db60d26e04f"
+hash = "sha256:127b906e5ad46b81ba82e86a7158f8a8cb6537c3ba0984466b67d151b6a01fdc"
+files = "sha256:f3eb7ee898a1ce2b732d5c0a8632d2a6a9444678be9d87d3ac5cc9da7b6ffec3"
 
 [[package]]
 name = "ceetls_pkey"
 source = "git+https://github.com/CeeSafe/ceetls.git"
-commit = "3e2ff5fc3421d853e921ebf58d9cc2b5401f87c5"
+commit = "a4d75a3655c705cdff4c5b067faa6db60d26e04f"
 dir = "pkey"
-hash = "sha256:aa52a2f24812f907f59ca5856da99645d4402692a6fc777d8c1269d24dd8f8d2"
-files = "sha256:84e31ef9cf92f53a1c136bb983cb4b7335ad59a4fee2c5305f3be4019ad1dc94"
+hash = "sha256:c8ebfe625a970d9f14df3e137f71683a34c77957e64865a9d731c2ab2db72ec0"
+files = "sha256:669e36a72a3c813f41449c77cf1e45d0387491128037b0b3064e490098b5a296"
 
 [[package]]
 name = "encoding"
